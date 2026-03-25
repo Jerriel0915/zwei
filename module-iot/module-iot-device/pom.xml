@@ -35,6 +35,11 @@
             <artifactId>iot-storage-mysql</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.zwei</groupId>
+            <artifactId>iot-storage-common</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         
         <!-- 添加iot-core模块依赖，因为需要使用ThingModel类 -->
         <!--        <dependency>-->

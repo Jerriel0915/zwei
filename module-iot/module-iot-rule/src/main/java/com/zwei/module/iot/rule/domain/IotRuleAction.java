@@ -1,5 +1,6 @@
 package com.zwei.module.iot.rule.domain;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
@@ -34,6 +35,7 @@ public class IotRuleAction implements Serializable {
     /**
      * 动作参数(JSON)
      */
+    @JsonAlias({"config"})
     private String actionParams;
 
     /**

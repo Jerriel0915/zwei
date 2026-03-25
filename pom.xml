@@ -313,8 +313,13 @@
             <dependency>
                 <groupId>org.apache.iotdb</groupId>
                 <artifactId>iotdb-spring-boot-starter</artifactId>
-                <version>${iotdb.version}}</version>
+                <version>${iotdb.version}</version>
                 <scope>compile</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.zwei</groupId>
+                <artifactId>iot-storage-iotdb</artifactId>
+                <version>${zwei.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

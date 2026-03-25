@@ -70,6 +70,14 @@
             <groupId>com.zwei</groupId>
             <artifactId>iot-storage-mysql</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.zwei</groupId>
+            <artifactId>iot-storage-iotdb</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
         
         <!-- 监测业务模块 -->
         <dependency>

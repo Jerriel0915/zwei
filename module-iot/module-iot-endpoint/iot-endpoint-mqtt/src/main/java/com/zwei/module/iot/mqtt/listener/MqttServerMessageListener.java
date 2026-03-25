@@ -4,7 +4,7 @@ package com.zwei.module.iot.mqtt.listener;
 import com.alibaba.fastjson2.JSONException;
 import com.alibaba.fastjson2.JSONObject;
 import com.zwei.iot.core.thing.domain.DevicePropertyCache;
-import com.zwei.iot.storage.core.IDevicePropertyData;
+import com.zwei.iot.storage.core.IIotStorageRepository;
 import com.zwei.module.iot.device.domain.Device;
 import com.zwei.module.iot.rule.service.IotRuleEngine;
 import lombok.extern.slf4j.Slf4j;
@@ -21,19 +21,28 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * mqtt server 消息监听
+ * MQTT Server 消息监听器，负责解析设备属性上报并分发到存储与规则引擎。
+ * 该监听器会先写入原有持久化链路，再按配置写入 IoTDB 分支。
  *
  * @author linx
+ * @date 2026-03-14
  */
 @Slf4j
 @Service
 public class MqttServerMessageListener {
-    private final IDevicePropertyData devicePropertyData;
+    private final IIotStorageRepository iotStorageRepository;
     private final IotRuleEngine ruleEngine;
 
+    /**
+     * 构造消息监听器并注入依赖。
+     *
+     * @param iotStorageRepository     存储服务
+     * @param ruleEngine               规则引擎服务
+     */
     @Autowired
-    public MqttServerMessageListener(IDevicePropertyData devicePropertyData, IotRuleEngine ruleEngine) {
-        this.devicePropertyData = devicePropertyData;
+    public MqttServerMessageListener(IIotStorageRepository iotStorageRepository,
+                                     IotRuleEngine ruleEngine) {
+        this.iotStorageRepository = iotStorageRepository;
         this.ruleEngine = ruleEngine;
     }
 
@@ -44,6 +53,7 @@ public class MqttServerMessageListener {
      * @param topic          实际接收到消息的主题名称，可选参数
      * @param publishMessage 完整的MQTT发布消息对象，包含消息头和负载，可选参数
      * @param message        消息负载内容，以字节数组形式提供，可选参数，也可支持对象形式，默认 json 序列化
+     * @throws RuntimeException 消息处理过程中底层服务异常可能触发的运行时异常
      */
     @MqttServerFunction("/device/${productKey}/${deviceKey}/thing/event/property/post")
     public void propertyPostListen(ChannelContext context, String topic, MqttPublishMessage publishMessage, byte[] message) {
@@ -77,15 +87,16 @@ public class MqttServerMessageListener {
             properties.put(key, new DevicePropertyCache(value, time));
         });
 
-        devicePropertyData.addProperties(deviceId, properties, time);
+        String[] parts = topic.split("/");
+        String productKey = parts.length > 2 ? parts[2] : "";
+        String deviceKey = parts.length > 3 ? parts[3] : "";
+
+        iotStorageRepository.saveProperties(productKey, deviceKey, deviceId, properties, time);
 
         // 触发规则引擎
         try {
             // Topic格式: /device/${productKey}/${deviceKey}/thing/event/property/post
-            String[] parts = topic.split("/");
-            if (parts.length > 3) {
-                String productKey = parts[2];
-                String deviceKey = parts[3];
+            if (!productKey.isEmpty() && !deviceKey.isEmpty()) {
                 ruleEngine.match(productKey, deviceKey, object);
             }
         } catch (Exception e) {

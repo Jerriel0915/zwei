@@ -1,12 +1,13 @@
 package com.zwei.module.iot.product.service.impl;
 
 import com.alibaba.fastjson2.JSONObject;
+import com.alibaba.fastjson2.JSONWriter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.pagehelper.PageHelper;
 import com.zwei.common.core.redis.RedisCache;
 import com.zwei.framework.manager.CacheWarmupTask;
 import com.zwei.iot.core.thing.domain.ThingModel;
-import com.zwei.iot.storage.core.IDbStructureData;
+import com.zwei.iot.storage.core.IIotStorageRepository;
 import com.zwei.module.iot.product.domain.Product;
 import com.zwei.module.iot.product.mapper.ProductMapper;
 import com.zwei.module.iot.product.service.IProductService;
@@ -16,6 +17,7 @@ import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
@@ -30,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class ProductServiceImpl implements IProductService, CacheWarmupTask {
     private final ProductMapper productMapper;
-    private final IDbStructureData dbStructureData;
+    private final IIotStorageRepository iotStorageRepository;
     private final RedisCache redisCache;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -41,10 +43,10 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
     private static final Long EXPIRE_SECONDS = 60 * 60 * 12L;
 
     @Autowired
-    ProductServiceImpl(ProductMapper productMapper, RedisCache redisCache, IDbStructureData dbStructureData) {
+    ProductServiceImpl(ProductMapper productMapper, RedisCache redisCache, IIotStorageRepository iotStorageRepository) {
         this.productMapper = productMapper;
         this.redisCache = redisCache;
-        this.dbStructureData = dbStructureData;
+        this.iotStorageRepository = iotStorageRepository;
     }
 
     @Override
@@ -68,8 +70,11 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
 
             redisCache.redisTemplate.executePipelined((RedisCallback<?>) connections -> {
                 products.forEach(device -> {
-                    byte[] key = (CACHE_KEY_PREFIX + device.getId()).getBytes();
-                    byte[] value = JSONObject.toJSONString(device).getBytes();
+                    byte[] key = (CACHE_KEY_PREFIX + device.getId()).getBytes(StandardCharsets.UTF_8);
+                    byte[] value = redisCache.redisTemplate.getValueSerializer().serialize(device);
+                    if (value == null) {
+                        return;
+                    }
                     long expire = EXPIRE_SECONDS + random.nextLong() % 7200;
 
                     connections.setEx(key, expire, value);
@@ -203,7 +208,7 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
             ThingModel thingModel = new ThingModel(product.getProductKey());
 
             // 调用数据库结构服务创建表
-            dbStructureData.defineThingModel(thingModel);
+            iotStorageRepository.defineThingModel(product.getProductKey(), thingModel);
 
             System.out.println("成功为产品 " + product.getProductKey() + " 创建数据表结构");
         } catch (Exception e) {

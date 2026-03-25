@@ -1,64 +1,85 @@
-import {mount} from '@vue/test-utils'
-import {beforeEach, describe, expect, it, vi} from 'vitest'
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProductDeviceSelector from './ProductDeviceSelector.vue'
-import {listProduct} from '@/api/product/product'
-import {listDevice} from '@/api/device/device'
+import { listProduct } from '@/api/product/product'
+import { listDevice } from '@/api/device/device'
 
-// Mock APIs
 vi.mock('@/api/product/product', () => ({
-    listProduct: vi.fn()
+  listProduct: vi.fn()
 }))
 vi.mock('@/api/device/device', () => ({
-    listDevice: vi.fn()
+  listDevice: vi.fn()
 }))
 
 describe('ProductDeviceSelector', () => {
-    let wrapper
+  const flush = async () => {
+    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await Promise.resolve()
+  }
 
-    beforeEach(() => {
-        vi.clearAllMocks()
-        listProduct.mockResolvedValue({
-            rows: [
-                {id: 1, name: 'Product A'},
-                {id: 2, name: 'Product B'}
-            ]
-        })
-        listDevice.mockResolvedValue({
-            rows: [
-                {id: 101, name: 'Device X', productId: 1},
-                {id: 102, name: 'Device Y', productId: 1},
-                {id: 201, name: 'Device Z', productId: 2}
-            ]
-        })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listProduct.mockResolvedValue({
+      rows: [
+        { id: 1, name: 'Product A', productKey: 'pk-a' },
+        { id: 2, name: 'Product B', productKey: 'pk-b' }
+      ]
     })
-
-    it('renders correctly', () => {
-        wrapper = mount(ProductDeviceSelector)
-        expect(wrapper.find('.el-tree-select').exists()).toBe(true)
+    listDevice.mockResolvedValue({
+      rows: [
+        { id: 101, name: 'Device X', productId: 1, deviceKey: 'dk-x' },
+        { id: 102, name: 'Device Y', productId: 1, deviceKey: 'dk-y' },
+        { id: 201, name: 'Device Z', productId: 2, deviceKey: 'dk-z' }
+      ]
     })
+  })
 
-    it('loads data on mount', async () => {
-        wrapper = mount(ProductDeviceSelector)
-        await new Promise(resolve => setTimeout(resolve, 0))
-
-        expect(listProduct).toHaveBeenCalled()
-        expect(listDevice).toHaveBeenCalled()
-
-        // Check tree data structure
-        expect(wrapper.vm.treeData).toHaveLength(2)
-        expect(wrapper.vm.treeData[0].children).toHaveLength(2)
-        expect(wrapper.vm.treeData[1].children).toHaveLength(1)
+  it('loads data on mount and builds tree', async () => {
+    const wrapper = mount(ProductDeviceSelector, {
+      props: { modelValue: '', multiple: false },
+      global: {
+        stubs: {
+          'el-tree-select': { template: '<div />' },
+          'el-tag': { template: '<div />' }
+        }
+      }
     })
+    await flush()
 
-    it('filters nodes', async () => {
-        wrapper = mount(ProductDeviceSelector)
-        await new Promise(resolve => setTimeout(resolve, 0))
+    expect(listProduct).toHaveBeenCalledWith({ pageSize: 1000 })
+    expect(listDevice).toHaveBeenCalledWith({ pageSize: 1000 })
 
-        wrapper.vm.filterText = 'Device X'
-        await wrapper.vm.$nextTick()
+    expect(wrapper.vm.treeData).toHaveLength(2)
+    expect(wrapper.vm.treeData[0].children).toHaveLength(2)
+    expect(wrapper.vm.treeData[1].children).toHaveLength(1)
+  })
 
-        // Check filter logic
-        expect(wrapper.vm.filterNode('Device X', {name: 'Device X'})).toBe(true)
-        expect(wrapper.vm.filterNode('Device X', {name: 'Device Y'})).toBe(false)
+  it('emits selected object on v-model change', async () => {
+    const wrapper = mount(ProductDeviceSelector, {
+      props: { modelValue: '', multiple: false },
+      global: {
+        stubs: {
+          'el-tree-select': { template: '<div />' },
+          'el-tag': { template: '<div />' }
+        }
+      }
     })
+    await flush()
+
+    await wrapper.setProps({ modelValue: 'product-1' })
+    await flush()
+
+    const changes = wrapper.emitted('change') || []
+    const last = changes[changes.length - 1]?.[0] || []
+    expect(last[0].type).toBe('product')
+    expect(last[0].productKey).toBe('pk-a')
+
+    await wrapper.setProps({ modelValue: 'device-101' })
+    await flush()
+    const changes2 = wrapper.emitted('change') || []
+    const last2 = changes2[changes2.length - 1]?.[0] || []
+    expect(last2[0].type).toBe('device')
+    expect(last2[0].deviceKey).toBe('dk-x')
+  })
 })

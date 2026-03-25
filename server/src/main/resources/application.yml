@@ -45,6 +45,10 @@ user:
     # 密码锁定时间（默认10分钟）
     lockTime: 10
 
+# 存储模式配置: iotdb | mysql (默认为 iotdb)
+storage:
+  mode: iotdb
+
 # Spring配置
 spring:
   # 资源信息
@@ -53,6 +57,7 @@ spring:
     basename: i18n/messages
   profiles:
     active: druid
+    include: iotdb
   # 文件上传
   servlet:
     multipart:
@@ -70,7 +75,7 @@ spring:
     # 地址
     host: localhost
     # 端口，默认为6379
-    port: 6379
+    port: 6378
     # 数据库索引
     database: 0
     # 密码
@@ -87,13 +92,13 @@ spring:
         max-active: 8
         # #连接池最大阻塞等待时间（使用负值表示没有限制）
         max-wait: -1ms
-  iotdb:
-    session:
-      url: 127.0.0.1:6667
-      username:
-      password:
-      database: zwei
-      max-size: 10
+#  iotdb:
+#    session:
+#      url: 127.0.0.1:6667
+#      username: root
+#      password: root
+#      database: zwei
+#      max-size: 10
 
 
 # token配置

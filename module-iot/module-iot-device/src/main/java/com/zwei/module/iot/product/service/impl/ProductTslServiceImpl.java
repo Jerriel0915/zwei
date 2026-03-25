@@ -1,11 +1,12 @@
 package com.zwei.module.iot.product.service.impl;
 
 import com.alibaba.fastjson2.JSONObject;
+import com.alibaba.fastjson2.JSONWriter;
 import com.github.pagehelper.PageHelper;
 import com.zwei.common.core.redis.RedisCache;
 import com.zwei.framework.manager.CacheWarmupTask;
 import com.zwei.iot.core.thing.domain.TslProperty;
-import com.zwei.iot.storage.core.IDbStructureData;
+import com.zwei.iot.storage.core.IIotStorageRepository;
 import com.zwei.module.iot.product.domain.Product;
 import com.zwei.module.iot.product.domain.ProductTsl;
 import com.zwei.module.iot.product.mapper.ProductMapper;
@@ -17,21 +18,23 @@ import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
  * 产品物模型定义Service业务层处理
+ * 负责产品物模型的查询、缓存预热、持久化变更及存储结构联动更新。
  *
  * @author linx
- * @date 2025-09-05
+ * @date 2026-03-14
  */
 @Service
 @Slf4j
 public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTask {
     private final ProductMapper productMapper;
     private final ProductTslMapper productTslMapper;
-    private final IDbStructureData dbStructureData;
+    private final IIotStorageRepository iotStorageRepository;
     private final RedisCache redisCache;
 
     private final Random random = new Random();
@@ -42,19 +45,40 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
 //    @Autowired
 //    private IProductChangeLogService productChangeLogService;
 
+    /**
+     * 构造产品物模型服务实现。
+     *
+     * @param productMapper       产品数据访问组件
+     * @param productTslMapper    产品物模型数据访问组件
+     * @param redisCache          Redis 缓存组件
+     * @param iotStorageRepository 统一存储结构服务
+     */
     @Autowired
-    ProductTslServiceImpl(ProductMapper productMapper, ProductTslMapper productTslMapper, RedisCache redisCache, IDbStructureData dbStructureData) {
+    ProductTslServiceImpl(ProductMapper productMapper,
+                          ProductTslMapper productTslMapper,
+                          RedisCache redisCache,
+                          IIotStorageRepository iotStorageRepository) {
         this.productMapper = productMapper;
         this.productTslMapper = productTslMapper;
         this.redisCache = redisCache;
-        this.dbStructureData = dbStructureData;
+        this.iotStorageRepository = iotStorageRepository;
     }
 
+    /**
+     * 获取缓存预热任务名称。
+     *
+     * @return 任务名称
+     */
     @Override
     public String getTaskName() {
         return "ProductTslService";
     }
 
+    /**
+     * 执行产品物模型缓存预热。
+     *
+     * @throws InterruptedException 线程休眠被中断时抛出
+     */
     @Override
     public void warmup() throws InterruptedException {
         int pageSize = 1_000;
@@ -75,8 +99,11 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
                         return;
                     }
 
-                    byte[] key = (CACHE_KEY_PREFIX + productTsl.getProductId()).getBytes();
-                    byte[] value = JSONObject.toJSONString(productTsl).getBytes();
+                    byte[] key = (CACHE_KEY_PREFIX + productTsl.getProductId()).getBytes(StandardCharsets.UTF_8);
+                    byte[] value = redisCache.redisTemplate.getValueSerializer().serialize(productTsl);
+                    if (value == null) {
+                        return;
+                    }
                     long expire = EXPIRE_SECONDS + random.nextLong() % 7200;
 
                     connections.setEx(key, expire, value);
@@ -100,6 +127,7 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
      *
      * @param productId 产品ID
      * @return 产品物模型定义
+     * @throws RuntimeException 查询过程中可能抛出的运行时异常
      */
     @Override
     public ProductTsl selectProductTslByProductId(String productId) {
@@ -115,6 +143,13 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
         return productTsl;
     }
 
+    /**
+     * 批量查询产品物模型定义并进行缓存回填。
+     *
+     * @param productIds 产品ID列表
+     * @return 产品物模型定义列表
+     * @throws RuntimeException 查询过程中可能抛出的运行时异常
+     */
     @Override
     public List<ProductTsl> selectProductTslByProductIds(List<String> productIds) {
         if (productIds == null || productIds.isEmpty()) {
@@ -179,6 +214,13 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
     }
 
     @Override
+    /**
+     * 获取指定产品的物模型属性列表。
+     *
+     * @param productId 产品ID
+     * @return 属性定义列表，若产品不存在则返回空集合
+     * @throws RuntimeException 查询过程中可能抛出的运行时异常
+     */
     public List<TslProperty> selectTslPropertyByProductId(String productId) {
         ProductTsl productTsl = selectProductTslByProductId(productId);
         if (productTsl != null) {
@@ -192,6 +234,7 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
      *
      * @param productTsl 产品物模型定义
      * @return 结果
+     * @throws RuntimeException 数据写入或结构同步失败时可能抛出的运行时异常
      */
     @Override
     @Transactional
@@ -213,6 +256,7 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
      *
      * @param productTsl 产品物模型定义
      * @return 结果
+     * @throws RuntimeException 数据更新或结构同步失败时可能抛出的运行时异常
      */
     @Override
     @Transactional
@@ -234,6 +278,7 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
      *
      * @param productId 产品ID
      * @return 结果
+     * @throws RuntimeException 删除失败时可能抛出的运行时异常
      */
     @Override
     @Transactional
@@ -279,12 +324,10 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
 
                 switch (operationType) {
                     case 0:
-                        productTslMapper.insertProductTsl(productTsl);
-                        dbStructureData.defineThingModel(productTsl.getTsl());
+                        iotStorageRepository.defineThingModel(product.getProductKey(), productTsl.getTsl());
                         break;
                     case 1:
-                        productTslMapper.updateProductTsl(productTsl);
-                        dbStructureData.updateThingModel(productTsl.getTsl());
+                        iotStorageRepository.updateThingModel(product.getProductKey(), productTsl.getTsl());
                         break;
                 }
 

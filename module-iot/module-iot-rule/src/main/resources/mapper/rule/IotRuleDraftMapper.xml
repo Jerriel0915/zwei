@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.zwei.module.iot.rule.mapper.IotRuleDraftMapper">
+
+    <resultMap type="com.zwei.module.iot.rule.domain.IotRuleDraft" id="IotRuleDraftResult">
+        <result property="draftId" column="draft_id"/>
+        <result property="ruleId" column="rule_id"/>
+        <result property="draftJson" column="draft_json"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectDraftByRuleId" parameterType="Long" resultMap="IotRuleDraftResult">
+        select draft_id,
+               rule_id,
+               draft_json,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from zw_iot_rule_draft
+        where rule_id = #{ruleId}
+        limit 1
+    </select>
+
+    <insert id="insertDraft" parameterType="com.zwei.module.iot.rule.domain.IotRuleDraft" useGeneratedKeys="true"
+            keyProperty="draftId">
+        insert into zw_iot_rule_draft(rule_id, draft_json, create_by, create_time, update_by, update_time)
+        values (#{ruleId}, #{draftJson}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateDraftByRuleId" parameterType="com.zwei.module.iot.rule.domain.IotRuleDraft">
+        update zw_iot_rule_draft
+        set draft_json = #{draftJson},
+            update_by  = #{updateBy},
+            update_time = #{updateTime}
+        where rule_id = #{ruleId}
+    </update>
+
+    <delete id="deleteDraftByRuleId" parameterType="Long">
+        delete
+        from zw_iot_rule_draft
+        where rule_id = #{ruleId}
+    </delete>
+
+</mapper>
+

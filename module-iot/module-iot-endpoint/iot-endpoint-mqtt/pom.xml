@@ -55,11 +55,28 @@
             <version>${project.version}</version>
         </dependency>
 
+        <dependency>
+            <groupId>com.zwei</groupId>
+            <artifactId>iot-storage-common</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <!-- Rule Engine -->
         <dependency>
             <groupId>com.zwei</groupId>
             <artifactId>module-iot-rule</artifactId>
             <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.junit.vintage</groupId>
+                    <artifactId>junit-vintage-engine</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 

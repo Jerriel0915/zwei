@@ -58,7 +58,11 @@ public class IotRuleController extends BaseController {
     @PostMapping
     public AjaxResult add(@Validated @RequestBody IotRule iotRule) {
         iotRule.setCreateBy(getUsername());
-        return toAjax(iotRuleService.insertIotRule(iotRule));
+        int rows = iotRuleService.insertIotRule(iotRule);
+        if (rows > 0) {
+            return AjaxResult.success(iotRule.getRuleId());
+        }
+        return AjaxResult.error("新增失败");
     }
 
     /**

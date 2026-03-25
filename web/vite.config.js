@@ -59,6 +59,11 @@ export default defineConfig(({ mode, command }) => {
         }
       }
     },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      include: ['src/**/*.spec.{js,ts}']
+    },
     css: {
       postcss: {
         plugins: [

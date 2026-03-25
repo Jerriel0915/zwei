@@ -5,15 +5,16 @@
       :props="defaultProps"
       :multiple="multiple"
       :render-after-expand="false"
-      show-checkbox
-      check-strictly
+      :show-checkbox="multiple"
+      :check-strictly="true"
       node-key="uniqueId"
-      check-on-click-node
+      :check-on-click-node="!multiple"
       filterable
       clearable
       placeholder="请选择产品或设备"
       class="w-full"
       @check-change="handleCheckChange"
+      @node-click="handleNodeClick"
   >
     <template #default="{ node, data }">
       <div class="custom-tree-node">
@@ -139,6 +140,11 @@ watch(
 
 const handleCheckChange = (data, checked) => {
   if (checked) {
+    if (!props.multiple) {
+      internalValue.value = data.uniqueId
+      triggerChange(data.uniqueId)
+      return
+    }
     // If selecting a node, we might want to emit details
     if (data.type === 'product') {
       emit('select-product', data)
@@ -147,6 +153,19 @@ const handleCheckChange = (data, checked) => {
       const p = productMap.value[String(data.productId)]
       if (p) emit('select-product', p)
     }
+  }
+}
+
+const handleNodeClick = (data) => {
+  if (props.multiple) return
+  if (!data?.uniqueId) return
+  internalValue.value = data.uniqueId
+  triggerChange(data.uniqueId)
+  if (data.type === 'product') {
+    emit('select-product', data)
+  } else if (data.type === 'device') {
+    const p = productMap.value[String(data.productId)]
+    if (p) emit('select-product', p)
   }
 }
 

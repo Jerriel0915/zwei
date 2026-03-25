@@ -29,7 +29,7 @@
                 <el-form-item label="产品/设备" prop="productId">
                   <ProductDeviceSelector
                       v-model="selectorValue"
-                      :multiple="true"
+                      :multiple="false"
                       @change="handleSelectorChange"
                   />
                 </el-form-item>
@@ -115,13 +115,50 @@
                       </el-select>
                     </el-col>
                     <el-col :span="10">
-                      <!-- Dynamic Value Input -->
-                      <component
-                          :is="getValueComponent(element)"
-                          v-model="element.value"
-                          v-bind="getValueProps(element)"
+                      <el-input
+                          v-if="['empty','not_empty'].includes(element.op)"
+                          model-value="无需输入"
+                          disabled
                           class="w-full"
-                          placeholder="目标值"
+                      />
+                      <el-input-number
+                          v-else-if="['int','float','double','long'].includes(element.dataType)"
+                          v-model="element.value"
+                          class="w-full"
+                          :min="element.specs?.min !== undefined ? Number(element.specs.min) : undefined"
+                          :max="element.specs?.max !== undefined ? Number(element.specs.max) : undefined"
+                          :step="element.specs?.step !== undefined ? Number(element.specs.step) : 1"
+                          controls-position="right"
+                      />
+                      <el-date-picker
+                          v-else-if="element.dataType === 'date'"
+                          v-model="element.value"
+                          class="w-full"
+                          type="datetime"
+                          value-format="YYYY-MM-DD HH:mm:ss"
+                          placeholder="选择时间"
+                      />
+                      <el-select
+                          v-else-if="['bool','enum'].includes(element.dataType)"
+                          v-model="element.value"
+                          class="w-full"
+                          placeholder="请选择"
+                          filterable
+                          clearable
+                      >
+                        <el-option
+                            v-for="opt in getEnumOptions(element)"
+                            :key="String(opt.value)"
+                            :label="opt.label"
+                            :value="opt.value"
+                        />
+                      </el-select>
+                      <el-input
+                          v-else
+                          v-model="element.value"
+                          class="w-full"
+                          placeholder="输入值"
+                          clearable
                       />
                     </el-col>
                     <el-col :span="2" class="text-right">
@@ -135,6 +172,9 @@
                       />
                     </el-col>
                   </el-row>
+                  <div v-if="conditionErrors[index]" class="condition-error">
+                    {{ conditionErrors[index] }}
+                  </div>
                 </div>
               </div>
             </template>
@@ -243,7 +283,7 @@
           </template>
           <el-descriptions title="基本信息" :column="2" border>
             <el-descriptions-item label="规则名称">{{ form.name }}</el-descriptions-item>
-            <el-descriptions-item label="关联产品">{{ form.productName || form.productId }}</el-descriptions-item>
+            <el-descriptions-item label="关联产品">{{ form.productName || form.productKey }}</el-descriptions-item>
             <el-descriptions-item label="触发逻辑">{{ form.logical }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ form.enabled ? '启用' : '停用' }}</el-descriptions-item>
           </el-descriptions>
@@ -284,121 +324,59 @@
 </template>
 
 <script setup>
-import {computed, nextTick, onBeforeUnmount, onMounted, ref} from 'vue'
-import {useRoute, useRouter} from 'vue-router'
-import {ElMessage, ElMessageBox} from 'element-plus'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import draggable from 'vuedraggable'
-import {Clock, Rank} from '@element-plus/icons-vue'
-import {getProductTsl} from '@/api/product/productTsl'
-import {addRule, getRule, updateRule} from '@/api/rule/rule'
+import { Clock, Rank } from '@element-plus/icons-vue'
+import { getProductTsl } from '@/api/product/productTsl'
+import { addRule, getRule, updateRule, validateRuleExpression } from '@/api/rule/rule'
+import { getProduct, listProduct } from '@/api/product/product'
 import ProductDeviceSelector from './components/ProductDeviceSelector.vue'
+import { ACTION_TYPES, SYSTEM_PROPERTIES, buildExpression as buildExpressionUtil, getOperators as getOperatorsUtil } from './utils/expression'
+import { createEmptyRuleForm, normalizeActionsFromApi, normalizeConditionsFromRemark, toApiRulePayload } from './utils/ruleModel'
 
 const route = useRoute()
 const router = useRouter()
 
-// ==========================================
-// 1. Constants & Configuration
-// ==========================================
-const SYSTEM_PROPERTIES = [
-  {identifier: 'reportTime', name: '系统级：上报时间', dataType: 'date', isSystem: true},
-  {identifier: 'createTime', name: '系统级：创建时间', dataType: 'date', isSystem: true},
-  {identifier: 'updateTime', name: '系统级：更新时间', dataType: 'date', isSystem: true},
-  {identifier: 'deviceId', name: '系统级：设备ID', dataType: 'text', isSystem: true},
-  {identifier: 'deviceName', name: '系统级：设备名称', dataType: 'text', isSystem: true}
-]
-
-const ALL_OPERATORS = [
-  {
-    label: '等于 (==)',
-    value: '==',
-    types: ['int', 'float', 'double', 'long', 'text', 'string', 'date', 'bool', 'enum']
-  },
-  {
-    label: '不等于 (!=)',
-    value: '!=',
-    types: ['int', 'float', 'double', 'long', 'text', 'string', 'date', 'bool', 'enum']
-  },
-  {label: '大于 (>)', value: '>', types: ['int', 'float', 'double', 'long', 'date']},
-  {label: '小于 (<)', value: '<', types: ['int', 'float', 'double', 'long', 'date']},
-  {label: '大于等于 (>=)', value: '>=', types: ['int', 'float', 'double', 'long', 'date']},
-  {label: '小于等于 (<=)', value: '<=', types: ['int', 'float', 'double', 'long', 'date']},
-  {label: '包含 (contains)', value: 'contains', types: ['text', 'string']},
-  {label: '属于 (in)', value: 'in', types: ['int', 'float', 'double', 'long', 'text', 'string', 'enum']},
-  {label: '不属于 (not in)', value: 'not in', types: ['int', 'float', 'double', 'long', 'text', 'string', 'enum']},
-  {label: '正则匹配 (regex)', value: 'regex', types: ['text', 'string']},
-  {label: '为空 (empty)', value: 'empty', types: ['int', 'float', 'double', 'long', 'text', 'string', 'date']},
-  {label: '不为空 (not empty)', value: 'not_empty', types: ['int', 'float', 'double', 'long', 'text', 'string', 'date']}
-]
-
-const ACTION_TYPES = [
-  {label: '发送告警', value: 'alert'},
-  {label: '服务调用', value: 'service'},
-  {label: '记录日志', value: 'log'}
-]
-
-// ==========================================
-// 2. State Management
-// ==========================================
 const activeStep = ref(0)
 const step1Form = ref(null)
 const lastSavedTime = ref('')
 const autoSaveTimer = ref(null)
 
-const form = ref({
-  ruleId: undefined,
-  name: '',
-  productId: '',
-  productName: '', // For display
-  enabled: true,
-  logical: 'AND',
-  conditions: [],
-  actions: [],
-  ruleExpression: ''
-})
+const form = ref(createEmptyRuleForm())
 
 const rules = {
   name: [
-    {required: true, message: '请输入规则名称', trigger: 'blur'},
-    {min: 1, max: 50, message: '长度在 1 到 50 个字符', trigger: 'blur'}
+    { required: true, message: '请输入规则名称', trigger: 'blur' },
+    { min: 1, max: 50, message: '长度在 1 到 50 个字符', trigger: 'blur' }
   ],
   productId: [
-    {required: true, message: '请选择关联产品', trigger: 'change'}
+    { required: true, message: '请选择关联产品', trigger: 'change' }
   ]
 }
 
-const selectorValue = ref([])
+const selectorValue = ref('')
 const properties = ref([...SYSTEM_PROPERTIES])
+const conditionErrors = ref([])
 const loading = ref({
   save: false,
-  test: false,
   tsl: false
 })
 const actionTypes = ref(ACTION_TYPES)
 
-// ==========================================
-// 3. Navigation & Wizard Logic
-// ==========================================
-
 const nextStep = async () => {
   if (activeStep.value === 0) {
-    if (!step1Form.value) return
-    await step1Form.value.validate((valid) => {
-      if (valid) {
-        activeStep.value++
-      }
-    })
-  } else if (activeStep.value === 1) {
-    // Validate Step 2
+    if (!step1Form.value?.validate) return
     try {
-      buildExpression()
-      if (!form.value.ruleExpression && form.value.conditions.length > 0) {
-        // Expression failed to build but conditions exist
-        return
-      }
+      await step1Form.value.validate()
       activeStep.value++
     } catch (e) {
-      ElMessage.error('请修正规则配置错误')
     }
+  } else if (activeStep.value === 1) {
+    const expr = buildExpression()
+    if (!expr && form.value.conditions.length > 0) return
+    activeStep.value++
   }
 }
 
@@ -422,10 +400,6 @@ const goBack = () => {
   }
 }
 
-// ==========================================
-// 4. Business Logic: Product & Properties
-// ==========================================
-
 const handleSelectorChange = async (selected) => {
   if (!selected || selected.length === 0) {
     resetProductContext()
@@ -433,49 +407,42 @@ const handleSelectorChange = async (selected) => {
   }
 
   const target = selected[0]
-  // Fix: Extract productKey based on node type
-  // For product node, use productKey (or id if missing)
-  // For device node, use productId (which should be productKey in TSL context?)
-  // Actually TSL API expects Product ID (integer) or Key?
-  // Let's assume ID for now as per previous logic, but if productKey is needed:
-  // If target is product: use id (or productKey if available)
-  // If target is device: use productId
+  const oldProductId = form.value.productId
 
-  // Revert to ID based logic for TSL loading compatibility
-  const newProductId = String(target.type === 'product' ? target.id : target.productId)
+  if (target.type === 'product') {
+    form.value.productId = target.id ? Number(target.id) : undefined
+    form.value.productKey = target.productKey || ''
+    form.value.productName = target.name || ''
+    form.value.deviceKey = ''
+  } else {
+    form.value.productId = target.productId ? Number(target.productId) : undefined
+    form.value.productName = ''
+    form.value.deviceKey = target.deviceKey || ''
+    if (form.value.productId) {
+      try {
+        const pRes = await getProduct(form.value.productId)
+        const p = pRes?.data
+        form.value.productKey = p?.productKey || ''
+        form.value.productName = p?.name || ''
+      } catch (e) {
+      }
+    }
+  }
 
-  // But store productKey in form for submission if available
-  // We need to fetch productKey if it's not on the node
-  // The ProductDeviceSelector nodes should have productKey if listProduct returns it
-  // Let's store the raw ID for TSL loading, but maybe we need another field for the Key?
-  // Or TSL API accepts Key? Usually ID.
-
-  form.value.productName = target.name
-
-  const oldId = form.value.productId
-  form.value.productId = newProductId
-
-  if (oldId !== newProductId) {
+  if (oldProductId !== form.value.productId) {
     if (form.value.conditions.length > 0) {
       ElMessage.info('切换产品已重置触发条件')
       form.value.conditions = []
+      form.value.ruleExpression = ''
+      conditionErrors.value = []
     }
-    // TSL loading needs ID
-    await loadTslProperties(newProductId)
+    if (form.value.productId) {
+      await loadTslProperties(form.value.productId)
+      hydrateConditionMeta()
+    }
   }
 
-  // Store Key if available for backend rule creation
-  // If target has productKey property
-  if (target.productKey) {
-    form.value.targetProductKey = target.productKey
-  } else {
-    // If device selected, try to find productKey?
-    // Or just use productId as before?
-    form.value.targetProductKey = newProductId // Fallback
-  }
-
-  // 3. Manually trigger validation for productId field to clear any existing error
-  if (step1Form.value) {
+  if (step1Form.value && typeof step1Form.value.validateField === 'function') {
     nextTick(() => {
       step1Form.value.validateField('productId')
     })
@@ -483,9 +450,15 @@ const handleSelectorChange = async (selected) => {
 }
 
 const resetProductContext = () => {
-  form.value.productId = ''
+  form.value.productId = undefined
+  form.value.productKey = ''
+  form.value.productName = ''
+  form.value.deviceKey = ''
+  selectorValue.value = ''
   properties.value = [...SYSTEM_PROPERTIES]
   form.value.conditions = []
+  form.value.ruleExpression = ''
+  conditionErrors.value = []
 }
 
 const loadTslProperties = async (productId) => {
@@ -497,11 +470,10 @@ const loadTslProperties = async (productId) => {
       try {
         tsl = JSON.parse(tsl)
       } catch (e) {
-        console.warn('TSL parse error', e);
         tsl = {}
       }
     }
-    const tslProps = (tsl.properties || []).map(p => ({
+    const tslProps = (tsl.properties || []).map((p) => ({
       identifier: p.identifier,
       name: p.name,
       dataType: p.dataType?.type || 'text',
@@ -510,7 +482,6 @@ const loadTslProperties = async (productId) => {
     }))
     properties.value = [...SYSTEM_PROPERTIES, ...tslProps]
   } catch (error) {
-    console.error('Failed to load TSL:', error)
     ElMessage.error('获取物模型属性失败')
     properties.value = [...SYSTEM_PROPERTIES]
   } finally {
@@ -518,13 +489,7 @@ const loadTslProperties = async (productId) => {
   }
 }
 
-// ==========================================
-// 5. Business Logic: Conditions & Actions
-// ==========================================
-
-const getOperators = (dataType) => {
-  return ALL_OPERATORS.filter(op => op.types.includes(dataType))
-}
+const getOperators = (dataType) => getOperatorsUtil(dataType || 'text')
 
 const addCondition = () => {
   if (!form.value.productId) {
@@ -543,6 +508,7 @@ const addCondition = () => {
 
 const removeCondition = (index) => {
   form.value.conditions.splice(index, 1)
+  conditionErrors.value.splice(index, 1)
 }
 
 const handleFieldChange = (fieldIdentifier, conditionItem) => {
@@ -570,151 +536,102 @@ const removeAction = (index) => {
   form.value.actions.splice(index, 1)
 }
 
-// ==========================================
-// 6. UI Component Resolvers
-// ==========================================
-
-const getValueComponent = (element) => {
-  if (['empty', 'not_empty'].includes(element.op)) return null
-  const type = element.dataType
-  if (['int', 'float', 'double', 'long'].includes(type)) return 'el-input-number'
-  if (type === 'date') return 'el-date-picker'
-  if (type === 'bool') return 'el-select'
-  if (type === 'enum') return 'el-select'
-  return 'el-input'
-}
-
-const getValueProps = (element) => {
-  const {dataType, specs} = element
-  if (dataType === 'date') return {type: 'datetime', valueFormat: 'YYYY-MM-DD HH:mm:ss', placeholder: '选择时间'}
-  if (['int', 'float', 'double', 'long'].includes(dataType)) return {
-    min: specs?.min ? Number(specs.min) : undefined,
-    max: specs?.max ? Number(specs.max) : undefined,
-    step: specs?.step ? Number(specs.step) : 1,
-    controlsPosition: 'right'
+const getEnumOptions = (element) => {
+  const specs = element?.specs || {}
+  const entries = Object.entries(specs)
+  if (entries.length === 0 && element?.dataType === 'bool') {
+    return [
+      { value: 0, label: '否' },
+      { value: 1, label: '是' }
+    ]
   }
-  if (dataType === 'bool') return {placeholder: '选择布尔值'}
-  return {placeholder: '输入值'}
+  return entries.map(([k, v]) => {
+    const keyStr = String(k)
+    const value = /^-?\d+(\.\d+)?$/.test(keyStr) ? Number(keyStr) : keyStr
+    return { value, label: String(v) }
+  })
 }
 
-// ==========================================
-// 7. Expression Generation
-// ==========================================
+const hydrateConditionMeta = () => {
+  const propMap = new Map(properties.value.map(p => [p.identifier, p]))
+  for (const c of form.value.conditions || []) {
+    const p = propMap.get(c.field)
+    if (!p) continue
+    c.dataType = p.dataType
+    c.specs = p.specs
+  }
+}
 
 const previewExpression = computed(() => {
-  try {
-    return generateExpression(false)
-  } catch (e) {
-    return ''
-  }
+  const { expression } = buildExpressionUtil({
+    conditions: form.value.conditions,
+    logical: form.value.logical,
+    strict: false
+  })
+  return expression
 })
 
 const buildExpression = () => {
-  try {
-    form.value.ruleExpression = generateExpression(true)
-  } catch (e) {
-    ElMessage.error(e.message)
-    throw e
+  const { expression, errors } = buildExpressionUtil({
+    conditions: form.value.conditions,
+    logical: form.value.logical,
+    strict: true
+  })
+  conditionErrors.value = errors
+  if (!expression && form.value.conditions.length > 0) {
+    ElMessage.error('请修正规则配置错误')
+    return ''
   }
+  form.value.ruleExpression = expression
+  return expression
 }
-
-const generateExpression = (strict = false) => {
-  if (form.value.conditions.length === 0) return ''
-  const parts = form.value.conditions.map(c => {
-    if (!c.field || !c.op) {
-      if (strict) throw new Error('存在未配置完整的条件')
-      return null
-    }
-    if (c.op === 'empty') return `string.length(str(${c.field})) == 0`
-    if (c.op === 'not_empty') return `string.length(str(${c.field})) > 0`
-    if (c.value === undefined || c.value === null || c.value === '') {
-      if (strict) throw new Error(`条件 [${c.field}] 缺少数值`)
-      return null
-    }
-    let val = c.value
-    if (['text', 'string', 'date'].includes(c.dataType)) {
-      val = `'${String(val).replace(/'/g, "\\'")}'`
-    }
-    switch (c.op) {
-      case 'contains':
-        return `string.contains(str(${c.field}), ${val})`
-      case 'regex':
-        return `str(${c.field}) =~ ${val}`
-      case 'in':
-      case 'not in':
-        const listStr = String(c.value).split(/[,，]/).map(s => s.trim()).filter(Boolean)
-        if (listStr.length === 0) return null
-        const seqVal = listStr.map(s => ['text', 'string', 'date'].includes(c.dataType) ? `'${s}'` : s).join(',')
-        const func = `include(seq.set(${seqVal}), ${c.field})`
-        return c.op === 'not in' ? `!${func}` : func
-      default:
-        return `${c.field} ${c.op} ${val}`
-    }
-  }).filter(Boolean)
-  if (parts.length === 0) return ''
-  const joiner = form.value.logical === 'AND' ? ' && ' : ' || '
-  return parts.join(joiner)
-}
-
-// ==========================================
-// 8. API Actions: Save, Load, Auto-save
-// ==========================================
 
 const saveDraft = async () => {
-  await handleSave(2) // 2 = Draft
+  await handleSave(2)
 }
 
 const publishRule = async () => {
-  // Validate everything
+  const expr = buildExpression()
+  if (!expr) return
   try {
-    buildExpression()
+    const res = await validateRuleExpression({ ruleExpression: expr })
+    if (res?.ok !== true) {
+      ElMessage.error('表达式校验未通过')
+      return
+    }
   } catch (e) {
-    return
   }
-
-  if (!form.value.ruleExpression) {
-    ElMessage.error('规则表达式不能为空')
-    return
-  }
-
-  await handleSave(1) // 1 = Enable (Published)
+  await handleSave(1)
 }
 
 const handleSave = async (status) => {
-  // Try to generate expression even for draft, but ignore errors
-  try {
-    form.value.ruleExpression = generateExpression(false)
-  } catch (e) {
+  if (status !== 2) {
+    const expr = buildExpression()
+    if (!expr) return
+  } else {
+    const { expression } = buildExpressionUtil({
+      conditions: form.value.conditions,
+      logical: form.value.logical,
+      strict: false
+    })
+    form.value.ruleExpression = expression
   }
 
-  const payload = {
-    ruleId: form.value.ruleId,
-    ruleName: form.value.name,
-    productKey: form.value.targetProductKey || form.value.productId,
-    status: String(status),
-    ruleExpression: form.value.ruleExpression,
-    actionList: form.value.actions.map(a => ({
-      actionType: a.type,
-      config: JSON.stringify(a)
-    })),
-    // Store UI state in remark
-    remark: JSON.stringify(form.value.conditions)
+  if (!form.value.productKey) {
+    ElMessage.error('产品标识缺失，请重新选择产品')
+    return
   }
 
+  const payload = toApiRulePayload(form.value, status)
   loading.value.save = true
   try {
     if (form.value.ruleId) {
       await updateRule(payload)
     } else {
       const res = await addRule(payload)
-      // Assuming addRule returns the ID or we need to reload list? 
-      // Actually standard RuoYi add returns rows, not ID. 
-      // If we can't get ID, we can't continue editing as same rule easily.
-      // Ideally backend should return ID.
-      // But for now, if it's draft, we might need to navigate back or just say saved.
-      // If user stays, next auto-save will create NEW rule if we don't have ID.
-      // Critical Issue: Standard RuoYi Controller returns AjaxResult which might not contain ID.
-      // Let's assume we navigate to list on success if manual save, or warn user.
+      if (res?.data) {
+        form.value.ruleId = Number(res.data)
+      }
     }
 
     ElMessage.success(status === 2 ? '草稿保存成功' : '规则发布成功')
@@ -722,53 +639,45 @@ const handleSave = async (status) => {
 
     if (status === 1) {
       router.push('/iot/rule/list')
-    } else {
-      // If draft, ideally we should update route to include ID if it was a create
-      // But without ID from backend, we can't.
-      // So for now, we just stay.
     }
   } catch (e) {
-    ElMessage.error('保存失败')
+    ElMessage.error(e?.message || '保存失败')
   } finally {
     loading.value.save = false
   }
 }
 
 const initData = async () => {
-  const id = route.query.id || route.params.ruleId
+  const id = route?.query?.id || route?.params?.ruleId
   if (id) {
     loading.value.tsl = true
     try {
       const res = await getRule(id)
       const data = res.data
       form.value.ruleId = data.ruleId
-      form.value.name = data.ruleName
-      form.value.productId = data.productKey
+      form.value.name = data.ruleName || ''
+      form.value.productKey = data.productKey || ''
+      form.value.deviceKey = data.deviceKey || ''
       form.value.enabled = data.status === '1'
-      form.value.ruleExpression = data.ruleExpression
+      form.value.ruleExpression = data.ruleExpression || ''
+      form.value.conditions = normalizeConditionsFromRemark(data.remark)
+      form.value.actions = normalizeActionsFromApi(data.actionList)
 
-      // Restore Conditions
-      try {
-        form.value.conditions = JSON.parse(data.remark || '[]')
-      } catch (e) {
-        form.value.conditions = []
-      }
-
-      // Restore Actions
-      form.value.actions = (data.actionList || []).map(a => {
+      if (form.value.productKey) {
         try {
-          return JSON.parse(a.config)
+          const pRes = await listProduct({ pageNum: 1, pageSize: 1, productKey: form.value.productKey })
+          const p = (pRes?.rows || [])[0]
+          if (p) {
+            form.value.productId = Number(p.id)
+            form.value.productName = p.name || ''
+            selectorValue.value = `product-${p.id}`
+          }
         } catch (e) {
-          return {}
         }
-      })
-
-      // Load TSL
+      }
       if (form.value.productId) {
-        // Fix: Set selectorValue to array of uniqueIds (strings) instead of objects
-        // ProductDeviceSelector expects uniqueId strings for v-model
-        selectorValue.value = [`product-${form.value.productId}`]
         await loadTslProperties(form.value.productId)
+        hydrateConditionMeta()
       }
     } catch (e) {
       ElMessage.error('加载规则失败')
@@ -780,13 +689,8 @@ const initData = async () => {
 
 onMounted(() => {
   initData()
-  // Auto-save every 30s
   autoSaveTimer.value = setInterval(() => {
     if (form.value.name && form.value.productId) {
-      // Only auto-save if basic info is present
-      // And if we have an ID (update) OR if we want to create drafts automatically?
-      // Creating drafts automatically might spam DB if addRule doesn't return ID.
-      // So let's only auto-save if we have an ID.
       if (form.value.ruleId) {
         saveDraft()
       }
@@ -877,6 +781,12 @@ onBeforeUnmount(() => {
   .item-content {
     flex: 1;
   }
+}
+
+.condition-error {
+  margin-top: 8px;
+  color: var(--el-color-danger);
+  font-size: 12px;
 }
 
 .empty-state {

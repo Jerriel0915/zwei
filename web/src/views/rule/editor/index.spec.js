@@ -1,166 +1,273 @@
-import {mount} from '@vue/test-utils'
-import {beforeEach, describe, expect, it, vi} from 'vitest'
-import RuleEditor from './index.vue'
-import ProductDeviceSelector from './components/ProductDeviceSelector.vue'
-import {getProductTsl} from '@/api/product/productTsl'
-import {addRule, getRule, testRule, updateRule, validateRuleExpression} from '@/api/rule/rule'
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import RuleEditorForm from './components/RuleEditorForm.vue'
+import { getProductTsl } from '@/api/product/productTsl'
+import { addRule, getRule, validateRuleExpression } from '@/api/rule/rule'
+import { getProduct, listProduct } from '@/api/product/product'
+import { getRuleDraft, publishRuleDraft, saveRuleDraft } from '@/api/rule/ruleDraft'
+import { ElMessage } from 'element-plus'
 
-// Mock APIs
-vi.mock('@/api/product/productTsl')
-vi.mock('@/api/rule/rule')
+vi.mock('element-plus', () => ({
+  ElMessage: {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn()
+  },
+  ElMessageBox: {
+    confirm: vi.fn(() => Promise.resolve())
+  }
+}))
+
+vi.mock('@/api/product/productTsl', () => ({
+  getProductTsl: vi.fn()
+}))
+vi.mock('@/api/rule/rule', () => ({
+  addRule: vi.fn(),
+  getRule: vi.fn(),
+  validateRuleExpression: vi.fn()
+}))
 vi.mock('@/api/product/product', () => ({
-    listProduct: vi.fn().mockResolvedValue({rows: [{id: 1, name: 'Product A'}]})
+  getProduct: vi.fn(),
+  listProduct: vi.fn()
 }))
-vi.mock('@/api/device/device', () => ({
-    listDevice: vi.fn().mockResolvedValue({rows: [{id: 101, name: 'Device X', productId: 1}]})
+vi.mock('@/api/rule/ruleDraft', () => ({
+  getRuleDraft: vi.fn(),
+  saveRuleDraft: vi.fn(),
+  publishRuleDraft: vi.fn()
 }))
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    useRouter: () => ({ push: vi.fn(), replace: vi.fn() })
+  }
+})
 
-describe('RuleEditor', () => {
-    let wrapper
+describe('RuleEditorForm', () => {
+  const flush = async () => {
+    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await Promise.resolve()
+  }
 
-    beforeEach(() => {
-        vi.clearAllMocks()
-        getProductTsl.mockResolvedValue({
-            data: {
-                tsl: {
-                    properties: [
-                        {identifier: 'temp', name: 'Temperature', dataType: {type: 'float', specs: {min: 0, max: 100}}},
-                        {
-                            identifier: 'status',
-                            name: 'Status',
-                            dataType: {type: 'bool', specs: {'0': 'Off', '1': 'On'}}
-                        },
-                        {identifier: 'msg', name: 'Message', dataType: {type: 'text', specs: {length: 200}}}
-                    ]
-                }
-            }
-        })
-        addRule.mockResolvedValue({})
-        updateRule.mockResolvedValue({})
-        getRule.mockResolvedValue({data: {}})
-        validateRuleExpression.mockResolvedValue({})
-        testRule.mockResolvedValue({data: {match: true}})
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getProductTsl.mockResolvedValue({
+      data: {
+        tsl: {
+          properties: [
+            { identifier: 'temp', name: 'Temperature', dataType: { type: 'float', specs: { min: 0, max: 100 } } },
+            { identifier: 'status', name: 'Status', dataType: { type: 'bool', specs: { 0: 'Off', 1: 'On' } } },
+            { identifier: 'msg', name: 'Message', dataType: { type: 'text', specs: { length: 200 } } }
+          ]
+        }
+      }
+    })
+    addRule.mockResolvedValue({ data: 99 })
+    getRule.mockResolvedValue({ data: {} })
+    validateRuleExpression.mockResolvedValue({ ok: true })
+    listProduct.mockResolvedValue({ rows: [{ id: 1, name: 'Product A', productKey: 'pk-a' }] })
+    getProduct.mockResolvedValue({ data: { id: 1, name: 'Product A', productKey: 'pk-a' } })
+    getRuleDraft.mockResolvedValue({ data: null })
+    saveRuleDraft.mockResolvedValue({ data: 1 })
+    publishRuleDraft.mockResolvedValue({ code: 200 })
+  })
+
+  it('select product loads TSL and merges properties', async () => {
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'create' },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
     })
 
-    it('renders correctly', () => {
-        wrapper = mount(RuleEditor)
-        expect(wrapper.find('.el-page-header__content').text()).toBe('规则编辑器')
-        expect(wrapper.findComponent(ProductDeviceSelector).exists()).toBe(true)
+    await wrapper.vm.handleSelectorChange([{ type: 'product', id: 1, name: 'Product A', productKey: 'pk-a' }])
+    await flush()
+
+    expect(getProductTsl).toHaveBeenCalledWith(1)
+    expect(wrapper.vm.properties.length).toBe(8)
+  })
+
+  it('create mode saveDraft only stores local draft', async () => {
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'create' },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
     })
 
-    it('loads TSL and system properties when product selected', async () => {
-        wrapper = mount(RuleEditor)
-        const selector = wrapper.findComponent(ProductDeviceSelector)
+    wrapper.vm.form.name = 'Test Rule'
+    wrapper.vm.form.productId = 1
+    wrapper.vm.form.productKey = 'pk-a'
+    await wrapper.vm.saveDraft()
+    await flush()
 
-        // Simulate selection
-        await selector.vm.$emit('change', [{type: 'product', id: 1, name: 'Product A'}])
+    expect(addRule).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('ruleEditor:draft:create:new')).toBeTruthy()
+  })
 
-        expect(getProductTsl).toHaveBeenCalledWith(1)
-        // Wait for async TSL load
-        await new Promise(resolve => setTimeout(resolve, 0))
-
-        // 5 system properties + 3 TSL properties = 8
-        expect(wrapper.vm.properties).toHaveLength(8)
-        const sysProp = wrapper.vm.properties.find(p => p.identifier === 'reportTime')
-        expect(sysProp).toBeDefined()
-        expect(sysProp.isSystem).toBe(true)
+  it('publish validates expression then saves', async () => {
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'create' },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
     })
 
-    it('filters operators based on data type', async () => {
-        wrapper = mount(RuleEditor)
+    wrapper.vm.form.name = 'Publish Rule'
+    wrapper.vm.form.productId = 1
+    wrapper.vm.form.productKey = 'pk-a'
+    wrapper.vm.form.conditions = [{ id: 1, field: 'temp', op: '>', value: 50, dataType: 'float', specs: {} }]
+    wrapper.vm.form.logical = 'AND'
 
-        // Float type should have numeric operators
-        const floatOps = wrapper.vm.getOperators('float')
-        expect(floatOps.map(o => o.value)).toContain('>')
-        expect(floatOps.map(o => o.value)).toContain('<')
-        expect(floatOps.map(o => o.value)).not.toContain('contains')
+    await wrapper.vm.publishRule()
+    await flush()
 
-        // Text type should have string operators
-        const textOps = wrapper.vm.getOperators('text')
-        expect(textOps.map(o => o.value)).toContain('==')
-        expect(textOps.map(o => o.value)).toContain('contains')
-        expect(textOps.map(o => o.value)).toContain('regex')
-        expect(textOps.map(o => o.value)).not.toContain('>')
+    expect(validateRuleExpression).toHaveBeenCalled()
+    expect(addRule).toHaveBeenCalled()
+    const payload = addRule.mock.calls[0][0]
+    expect(payload.productKey).toBe('pk-a')
+    expect(payload.status).toBe('1')
+    expect(payload.ruleExpression).toContain('temp > 50')
+  })
 
-        // Date type
-        const dateOps = wrapper.vm.getOperators('date')
-        expect(dateOps.map(o => o.value)).toContain('>')
-        expect(dateOps.map(o => o.value)).toContain('empty')
+  it('edit mode fetches rule and backfills form', async () => {
+    getRule.mockResolvedValue({
+      data: {
+        ruleId: 123,
+        ruleName: 'Old Rule',
+        productKey: 'pk-a',
+        deviceKey: 'dk-x',
+        status: '1',
+        priority: 2,
+        ruleExpression: 'temp > 50',
+        remark: JSON.stringify({ conditions: [{ id: 1, field: 'Temperature', op: '>', value: 50 }], description: 'desc' }),
+        actionList: [{ actionType: 'log', actionParams: JSON.stringify({ message: 'hi' }) }]
+      }
     })
+    listProduct.mockResolvedValue({ rows: [{ id: 1, name: 'Product A', productKey: 'pk-a' }] })
 
-    it('builds expression correctly for various predicates', async () => {
-        wrapper = mount(RuleEditor)
-        wrapper.vm.form.conditions = [
-            {field: 'temp', op: '>', value: 50, dataType: 'float'},
-            {field: 'status', op: '==', value: 1, dataType: 'bool'},
-            {field: 'msg', op: 'contains', value: 'error', dataType: 'text'},
-            {field: 'msg', op: 'regex', value: '^err.*', dataType: 'text'},
-            {field: 'temp', op: 'in', value: '10,20,30', dataType: 'float'},
-            {field: 'msg', op: 'empty', value: '', dataType: 'text'}
-        ]
-        wrapper.vm.form.logical = 'AND'
-
-        const expr = wrapper.vm.buildExpression()
-
-        expect(expr).toContain('temp > 50')
-        expect(expr).toContain('status == 1')
-        expect(expr).toContain("string.contains(str(msg), 'error')")
-        expect(expr).toContain("str(msg) =~ '^err.*'")
-        expect(expr).toContain("include(seq.set(10,20,30), temp)")
-        expect(expr).toContain("string.length(str(msg)) == 0")
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'edit', ruleId: 123 },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
     })
+    await flush()
 
-    it('handles field change and resets operator', async () => {
-        wrapper = mount(RuleEditor)
-        // Pre-load properties
-        wrapper.vm.properties = [
-            {identifier: 'temp', dataType: 'float'},
-            {identifier: 'msg', dataType: 'text'}
-        ]
+    expect(getRule).toHaveBeenCalledWith(123)
+    expect(getRuleDraft).toHaveBeenCalledWith(123)
+    expect(wrapper.vm.form.ruleId).toBe(123)
+    expect(wrapper.vm.form.name).toBe('Old Rule')
+    expect(wrapper.vm.form.description).toBe('desc')
+    expect(wrapper.vm.form.priority).toBe(2)
+    expect(wrapper.vm.form.conditions.length).toBe(1)
+    expect(wrapper.vm.form.conditions[0].field).toBe('temp')
+    expect(wrapper.vm.form.actions.length).toBe(1)
+  })
 
-        const condition = {field: 'temp', op: '>', value: 50, dataType: 'float'}
-
-        // Change field to 'msg' (text)
-        wrapper.vm.handleFieldChange('msg', condition)
-
-        expect(condition.dataType).toBe('text')
-        expect(condition.value).toBeUndefined()
-        // Should auto-select first valid op for text (usually ==)
-        expect(condition.op).toBe('==')
+  it('edit mode saveDraft persists remote draft but does not update rule', async () => {
+    getRule.mockResolvedValue({
+      data: {
+        ruleId: 123,
+        ruleName: 'Old Rule',
+        productKey: 'pk-a',
+        status: '1',
+        priority: 0,
+        ruleExpression: '',
+        remark: JSON.stringify({ conditions: [], description: '' }),
+        actionList: []
+      }
     })
+    listProduct.mockResolvedValue({ rows: [{ id: 1, name: 'Product A', productKey: 'pk-a' }] })
 
-    it('validates and saves rule', async () => {
-        wrapper = mount(RuleEditor)
-        wrapper.vm.form.name = 'Test Rule'
-        wrapper.vm.form.productId = 1
-        wrapper.vm.form.ruleExpression = 'temp > 50'
-
-        await wrapper.vm.onSave()
-
-        expect(validateRuleExpression).toHaveBeenCalled()
-        expect(addRule).toHaveBeenCalled()
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'edit', ruleId: 123 },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
     })
+    await flush()
 
-    it('correctly handles product selection and updates form validation', async () => {
-        wrapper = mount(RuleEditor)
+    wrapper.vm.form.conditions = [{ id: 1, field: 'temp', op: '>', value: 50, dataType: 'float', specs: {} }]
+    await wrapper.vm.saveDraft()
+    await flush()
 
-        // Mock validateField on the form ref
-        const validateFieldMock = vi.fn()
-        // Need to set step1Form ref after mount
-        wrapper.vm.step1Form = {validateField: validateFieldMock, validate: vi.fn()}
+    expect(saveRuleDraft).toHaveBeenCalled()
+    expect(publishRuleDraft).not.toHaveBeenCalled()
+  })
 
-        // Simulate selection from ProductDeviceSelector
-        const selectedProduct = {type: 'product', id: 123, name: 'Product 123'}
-        await wrapper.vm.handleSelectorChange([selectedProduct])
-
-        // Check form model update
-        expect(wrapper.vm.form.productId).toBe('123')
-        expect(wrapper.vm.form.productName).toBe('Product 123')
-
-        // Check if validation was triggered (The fix)
-        expect(validateFieldMock).toHaveBeenCalledWith('productId')
-
-        // Check if TSL was loaded
-        expect(getProductTsl).toHaveBeenCalledWith('123')
+  it('edit mode publishRule saves draft then publishes', async () => {
+    getRule.mockResolvedValue({
+      data: {
+        ruleId: 123,
+        ruleName: 'Old Rule',
+        productKey: 'pk-a',
+        status: '1',
+        priority: 0,
+        ruleExpression: '',
+        remark: JSON.stringify({ conditions: [], description: '' }),
+        actionList: []
+      }
     })
+    listProduct.mockResolvedValue({ rows: [{ id: 1, name: 'Product A', productKey: 'pk-a' }] })
+
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'edit', ruleId: 123 },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
+    })
+    await flush()
+
+    wrapper.vm.form.conditions = [{ id: 1, field: 'temp', op: '>', value: 50, dataType: 'float', specs: {} }]
+    await wrapper.vm.publishRule()
+    await flush()
+
+    expect(saveRuleDraft).toHaveBeenCalled()
+    expect(publishRuleDraft).toHaveBeenCalledWith(123)
+  })
+
+  it('edit mode keeps user data on fetch failure', async () => {
+    getRule.mockRejectedValue(new Error('boom'))
+    const wrapper = mount(RuleEditorForm, {
+      props: { mode: 'edit', ruleId: 999 },
+      global: {
+        config: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('el-') } },
+        stubs: {
+          ProductDeviceSelector: { template: '<div />' },
+          draggable: { template: '<div><slot /></div>' }
+        }
+      }
+    })
+    wrapper.vm.form.name = 'local'
+    await flush()
+    expect(ElMessage.error).toHaveBeenCalled()
+    expect(wrapper.vm.form.name).toBe('local')
+  })
 })

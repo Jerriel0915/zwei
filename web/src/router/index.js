@@ -176,9 +176,16 @@ const router = createRouter({
                 },
                 {
                     path: 'editor',
-                    component: () => import('@/views/rule/editor/index.vue'),
-                    name: 'RuleEditor',
+                    component: () => import('@/views/rule/editor/pages/AddRulePage.vue'),
+                    name: 'RuleEditorAdd',
                     meta: {title: '规则配置', activeMenu: '/iot/rule/list'},
+                    hidden: true
+                },
+                {
+                    path: 'editor/edit/:ruleId(\\d+)',
+                    component: () => import('@/views/rule/editor/pages/EditRulePage.vue'),
+                    name: 'RuleEditorEdit',
+                    meta: {title: '编辑规则', activeMenu: '/iot/rule/list'},
                     hidden: true
                 }
             ]

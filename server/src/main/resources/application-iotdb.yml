@@ -1,0 +1,21 @@
+iot:
+  storage:
+    iotdb:
+      jdbc-url: jdbc:iotdb://127.0.0.1:6667/
+      username: root
+      password: root
+      queue-capacity: 20000
+      batch-size: 500
+      max-wait-millis: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    prometheus:
+      enabled: true
+  metrics:
+    tags:
+      application: zwei-server

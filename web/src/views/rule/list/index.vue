@@ -145,6 +145,9 @@ export default {
   created() {
     this.getList();
   },
+  activated() {
+    this.getList();
+  },
   methods: {
     /** 查询规则列表 */
     getList() {
@@ -178,7 +181,7 @@ export default {
     /** 修改按钮操作 */
     handleUpdate(row) {
       const ruleId = row.ruleId || this.ids
-      this.$router.push("/iot/rule/editor?id=" + ruleId);
+      this.$router.push("/iot/rule/editor/edit/" + ruleId);
     },
     /** 删除按钮操作 */
     handleDelete(row) {
