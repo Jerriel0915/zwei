@@ -4,10 +4,8 @@ import com.zwei.iot.core.thing.domain.DeviceProperty;
 import com.zwei.iot.core.thing.domain.DevicePropertyCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.slf4j.Logger;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.*;
@@ -16,35 +14,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/**
- * DevicePropertyDataImpl的单元测试类
- */
 public class DevicePropertyDataImplTest {
 
     @Mock
     private JdbcTemplate jdbcTemplate;
 
-    @Mock
-    private Logger log;
-
-    @InjectMocks
-    private DevicePropertyDataImpl devicePropertyDataImpl;
+    private MySQLStorageRepositoryImpl repository;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        repository = new MySQLStorageRepositoryImpl(jdbcTemplate);
     }
 
     @Test
-    void testFindDevicePropertyHistory() {
-        // 准备测试数据
-        String deviceId = "1";
+    void findDevicePropertyHistoryShouldReturnRows() {
+        String deviceId = "dev-1";
         String propertyName = "temperature";
         long startTime = 1600000000000L;
         long endTime = 1610000000000L;
         int size = 10;
-
-        // 模拟查询结果
         List<Map<String, Object>> mockResult = new ArrayList<>();
         Map<String, Object> row1 = new HashMap<>();
         row1.put("id", "1");
@@ -53,15 +42,10 @@ public class DevicePropertyDataImplTest {
         row1.put("property_value", "25.5");
         row1.put("report_time", 1605000000000L);
         mockResult.add(row1);
-
         when(jdbcTemplate.queryForList(anyString(), eq(deviceId), eq(propertyName),
                 eq(startTime), eq(endTime), eq(size))).thenReturn(mockResult);
-
-        // 执行测试
-        List<DeviceProperty> result = devicePropertyDataImpl.findDevicePropertyHistory(
-                deviceId, propertyName, startTime, endTime, size);
-
-        // 验证结果
+        List<DeviceProperty> result = repository.findDevicePropertyHistory(
+                "pk-1", null, deviceId, propertyName, startTime, endTime, size);
         assertEquals(1, result.size());
         assertEquals(deviceId, result.get(0).getDeviceId());
         assertEquals(propertyName, result.get(0).getName());
@@ -69,11 +53,9 @@ public class DevicePropertyDataImplTest {
     }
 
     @Test
-    void testAddProperties() {
-        // 准备测试数据
-        String deviceId = "1";
+    void savePropertiesShouldInsertBatchAndUpdateReportTime() {
+        String deviceId = "dev-1";
         long time = 1605000000000L;
-
         Map<String, DevicePropertyCache> properties = new HashMap<>();
         DevicePropertyCache cache1 = new DevicePropertyCache();
         cache1.setValue(25.5);
@@ -82,140 +64,62 @@ public class DevicePropertyDataImplTest {
         DevicePropertyCache cache2 = new DevicePropertyCache();
         cache2.setValue(60.0);
         properties.put("humidity", cache2);
-
-        // 假设表存在
         when(jdbcTemplate.queryForObject(
-                eq("SELECT product_key FROM zw_iot_product WHERE id = ?"),
-                any(Object[].class),
-                eq(String.class)
-        )).thenReturn("testProductKey");
-        when(jdbcTemplate.queryForObject(
-                eq("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_NAME = ?"),
+                contains("information_schema.TABLES"),
                 any(Object[].class),
                 eq(Integer.class)
         )).thenReturn(1);
-
-        // 执行测试
-        devicePropertyDataImpl.addProperties(deviceId, properties, time);
-
-        // 验证行为
-        verify(jdbcTemplate, times(1)).batchUpdate(anyString(), anyList());
-        verify(jdbcTemplate, times(1)).batchUpdate(anyString(), anyList());
+        when(jdbcTemplate.queryForObject(contains("SELECT id FROM zw_iot_device WHERE sn = ?"), any(Object[].class), eq(Long.class)))
+                .thenReturn(1L);
+        repository.saveProperties("pk-1", "dk-1", deviceId, properties, time);
+        verify(jdbcTemplate).batchUpdate(contains("INSERT INTO zw_iot_device_property_pk-1"), anyList());
+        verify(jdbcTemplate).update(contains("INSERT INTO zw_iot_device_status"), any(), any(), any());
     }
 
     @Test
-    void testAddProperties_WithEmptyMap() {
-        // 准备测试数据
-        String deviceId = "1";
-        Map<String, DevicePropertyCache> properties = Collections.emptyMap();
-        long time = 1605000000000L;
-
-        // 执行测试
-        devicePropertyDataImpl.addProperties(deviceId, properties, time);
-
-        // 验证没有执行数据库操作
+    void savePropertiesShouldReturnWhenPropertiesEmpty() {
+        repository.saveProperties("pk-1", "dk-1", "dev-1", Collections.emptyMap(), 1605000000000L);
         verify(jdbcTemplate, never()).batchUpdate(anyString(), anyList());
-        verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
+        verify(jdbcTemplate, never()).update(anyString(), any(), any(), any());
     }
 
     @Test
-    void testAddProperties_WithNullParams() {
-        // 执行测试 - 空设备ID
-        devicePropertyDataImpl.addProperties(null, new HashMap<>(), 1605000000000L);
-
-        // 执行测试 - 空属性
-        devicePropertyDataImpl.addProperties("1", null, 1605000000000L);
-
-        // 验证没有执行数据库操作
-        verify(jdbcTemplate, never()).batchUpdate(anyString(), anyList());
-        verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
+    void savePropertiesShouldDeriveProductKeyFromDevice() {
+        Map<String, DevicePropertyCache> properties = new HashMap<>();
+        properties.put("temperature", new DevicePropertyCache(25.5, System.currentTimeMillis()));
+        when(jdbcTemplate.queryForObject(contains("SELECT product_id FROM zw_iot_device WHERE sn = ?"), any(Object[].class), eq(String.class)))
+                .thenReturn("2");
+        when(jdbcTemplate.queryForObject(contains("SELECT product_key FROM zw_iot_product WHERE id = ?"), any(Object[].class), eq(String.class)))
+                .thenReturn("pk-2");
+        when(jdbcTemplate.queryForObject(contains("information_schema.TABLES"), any(Object[].class), eq(Integer.class)))
+                .thenReturn(1);
+        when(jdbcTemplate.queryForObject(contains("SELECT id FROM zw_iot_device WHERE sn = ?"), any(Object[].class), eq(Long.class)))
+                .thenReturn(10L);
+        repository.saveProperties(null, null, "dev-2", properties, 1605000000000L);
+        verify(jdbcTemplate).queryForObject(contains("SELECT product_id FROM zw_iot_device WHERE sn = ?"), any(Object[].class), eq(String.class));
+        verify(jdbcTemplate).queryForObject(contains("SELECT product_key FROM zw_iot_product WHERE id = ?"), any(Object[].class), eq(String.class));
+        verify(jdbcTemplate).batchUpdate(contains("INSERT INTO zw_iot_device_property_pk-2"), anyList());
     }
 
     @Test
-    void createDeviceProperty_Success() {
-        // Given
-        String productKey = "testProduct123";
-        String expectedTableName = "zw_iot_device_property_testProduct123";
-
-        // 模拟查询产品存在
-        when(jdbcTemplate.queryForObject(
-                eq("SELECT COUNT(id) FROM zw_iot_product WHERE product_key = ?"),
-                eq(new Object[]{productKey}),
-                eq(String.class)
-        )).thenReturn("1");
-
-        // When
-        devicePropertyDataImpl.createDeviceProperty(productKey);
-
-        // Then
-        // 验证查询产品是否存在被调用
-        verify(jdbcTemplate).queryForObject(
-                eq("SELECT COUNT(id) FROM zw_iot_product WHERE product_key = ?"),
-                eq(new Object[]{productKey}),
-                eq(String.class)
-        );
-
-        // 验证创建表被调用
-        verify(jdbcTemplate).execute(contains("CREATE TABLE IF NOT EXISTS " + expectedTableName));
-    }
-
-    @Test
-    void createDeviceProperty_ProductKeyIsNull() {
-        // Given
-        String productKey = null;
-
-        // When
-        devicePropertyDataImpl.createDeviceProperty(productKey);
-
-        // 验证没有进行数据库查询和建表操作
-        verify(jdbcTemplate, never()).queryForObject(anyString(), any(), any(Class.class));
-        verify(jdbcTemplate, never()).execute(anyString());
-    }
-
-    @Test
-    void createDeviceProperty_ProductKeyIsEmpty() {
-        // Given
-        String productKey = "";
-
-        // When
-        devicePropertyDataImpl.createDeviceProperty(productKey);
-
-        verify(jdbcTemplate, never()).queryForObject(anyString(), any(), any(Class.class));
-        verify(jdbcTemplate, never()).execute(anyString());
-    }
-
-    @Test
-    void createDeviceProperty_ProductNotFound_ShouldThrowException() {
-        // Given
-        String productKey = "nonExistentProduct";
-
-        when(jdbcTemplate.queryForObject(
-                anyString(),
-                any(),
-                eq(String.class)
-        )).thenReturn("0");
-
-        // When
-        devicePropertyDataImpl.createDeviceProperty(productKey);
-
-        // 验证查询被执行，但建表没有执行
-        verify(jdbcTemplate).queryForObject(anyString(), any(), eq(String.class));
-        verify(jdbcTemplate, never()).execute(anyString());
-    }
-
-    @Test
-    void createDeviceProperty_SqlInjectionAttempt() {
-        // Given - 尝试SQL注入
-        String maliciousProductKey = "test'; DROP TABLE zw_iot_product; --";
-
-        when(jdbcTemplate.queryForObject(anyString(), any(), eq(String.class)))
+    void savePropertiesShouldCreateTableWhenNotExists() {
+        Map<String, DevicePropertyCache> properties = new HashMap<>();
+        properties.put("temperature", new DevicePropertyCache(25.5, System.currentTimeMillis()));
+        when(jdbcTemplate.queryForObject(contains("information_schema.TABLES"), any(Object[].class), eq(Integer.class)))
+                .thenReturn(0);
+        when(jdbcTemplate.queryForObject(contains("SELECT COUNT(id) FROM zw_iot_product WHERE product_key = ?"), any(Object[].class), eq(String.class)))
                 .thenReturn("1");
+        when(jdbcTemplate.queryForObject(contains("SELECT id FROM zw_iot_device WHERE sn = ?"), any(Object[].class), eq(Long.class)))
+                .thenReturn(10L);
+        repository.saveProperties("pk-3", "dk-3", "dev-3", properties, 1605000000000L);
+        verify(jdbcTemplate).execute(contains("CREATE TABLE IF NOT EXISTS zw_iot_device_property_pk-3"));
+    }
 
-        // When
-        devicePropertyDataImpl.createDeviceProperty(maliciousProductKey);
-
-        // Then 查表和建表都不应该执行
-        verify(jdbcTemplate, never()).queryForObject(anyString(), any(), any(Class.class));
-        verify(jdbcTemplate, never()).execute(anyString());
+    @Test
+    void savePropertiesShouldIgnoreNullInput() {
+        repository.saveProperties("pk-1", "dk-1", null, new HashMap<>(), 1605000000000L);
+        repository.saveProperties("pk-1", "dk-1", "dev-1", null, 1605000000000L);
+        verify(jdbcTemplate, never()).batchUpdate(anyString(), anyList());
+        verify(jdbcTemplate, never()).update(anyString(), any(), any(), any());
     }
 }

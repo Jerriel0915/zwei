@@ -47,6 +47,18 @@ public interface IIotStorageRepository {
     List<DeviceProperty> findDevicePropertyHistory(String productKey, String deviceKey, String deviceId, String propertyIdentifier, long start, long end, int size);
 
     /**
+     * 查询设备在指定时间区间内出现过的属性字段（去重）。
+     *
+     * @param productKey 产品唯一标识
+     * @param deviceKey  设备唯一标识
+     * @param deviceId   设备物理ID
+     * @param start      查询开始时间戳（毫秒）
+     * @param end        查询结束时间戳（毫秒）
+     * @return 字段名称集合（去重）
+     */
+    List<String> findDevicePropertyFields(String productKey, String deviceKey, String deviceId, long start, long end);
+
+    /**
      * 根据产品物模型定义数据库底层结构。
      * <p>
      * 在 MySQL 中，这将执行 {@code CREATE TABLE}；

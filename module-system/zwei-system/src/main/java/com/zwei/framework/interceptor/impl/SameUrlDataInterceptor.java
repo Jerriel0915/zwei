@@ -66,13 +66,12 @@ public class SameUrlDataInterceptor extends RepeatSubmitInterceptor
         // 唯一标识（指定key + url + 消息头）
         String cacheRepeatKey = CacheConstants.REPEAT_SUBMIT_KEY + url + submitKey;
 
-        Object sessionObj = redisCache.getCacheObject(cacheRepeatKey);
+        Map<String, Object> sessionObj = redisCache.getCacheObject(cacheRepeatKey, Map.class);
         if (sessionObj != null)
         {
-            Map<String, Object> sessionMap = (Map<String, Object>) sessionObj;
-            if (sessionMap.containsKey(url))
+            if (sessionObj.containsKey(url))
             {
-                Map<String, Object> preDataMap = (Map<String, Object>) sessionMap.get(url);
+                Map<String, Object> preDataMap = (Map<String, Object>) sessionObj.get(url);
                 if (compareParams(nowDataMap, preDataMap) && compareTime(nowDataMap, preDataMap, annotation.interval()))
                 {
                     return true;

@@ -1,6 +1,5 @@
 package com.zwei.module.iot.device.service.impl;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.github.pagehelper.PageHelper;
 import com.zwei.common.core.redis.RedisCache;
 import com.zwei.framework.manager.CacheWarmupTask;
@@ -13,6 +12,7 @@ import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
@@ -63,8 +63,13 @@ public class DeviceServiceImpl implements IDeviceService, CacheWarmupTask {
 
             redisCache.redisTemplate.executePipelined((RedisCallback<?>) connections -> {
                 devices.forEach(device -> {
-                    byte[] key = (CACHE_KEY_PREFIX + device.getId()).getBytes();
-                    byte[] value = JSONObject.toJSONString(device).getBytes();
+                    String cacheKey = CACHE_KEY_PREFIX + device.getId();
+                    redisCache.validateCacheObject(cacheKey, device);
+                    byte[] key = cacheKey.getBytes(StandardCharsets.UTF_8);
+                    byte[] value = redisCache.redisTemplate.getValueSerializer().serialize(device);
+                    if (value == null) {
+                        return;
+                    }
                     long expire = EXPIRE_SECONDS + random.nextLong() % 7200;
 
                     connections.setEx(key, expire, value);
@@ -92,11 +97,11 @@ public class DeviceServiceImpl implements IDeviceService, CacheWarmupTask {
     @Override
     public Device selectDeviceById(Long id) {
         String cacheKey = CACHE_KEY_PREFIX + id;
-        Device device = redisCache.getCacheObject(cacheKey);
-        if (device != null) {
-            return device;
+        Device cacheObject = redisCache.getCacheObject(cacheKey, Device.class);
+        if (cacheObject != null) {
+            return cacheObject;
         }
-        device = deviceMapper.selectDeviceById(id);
+        Device device = deviceMapper.selectDeviceById(id);
         if (device != null) {
             redisCache.setCacheObject(cacheKey, device, 1, TimeUnit.HOURS);
         }

@@ -3,6 +3,7 @@ package com.zwei.module.iot.rule.service;
 import com.googlecode.aviator.AviatorEvaluator;
 import com.zwei.common.core.redis.RedisCache;
 import com.zwei.common.utils.StringUtils;
+import com.zwei.module.iot.device.service.impl.MonitoringMetricsCollector;
 import com.zwei.module.iot.rule.domain.IotRule;
 import com.zwei.module.iot.rule.domain.IotRuleAction;
 import com.zwei.module.iot.rule.handler.IotRuleActionHandler;
@@ -30,16 +31,21 @@ public class IotRuleEngine {
     private final IotRuleMapper ruleMapper;
     private final RedisCache redisCache;
     private final List<IotRuleActionHandler> actionHandlers;
+    private final MonitoringMetricsCollector monitoringMetricsCollector;
 
     // 动作执行器(处理器)
     private final Map<String, IotRuleActionHandler> handlerMap = new ConcurrentHashMap<>();
     private static final String RULE_CACHE_PREFIX = "iot:rule:product:";
 
     @Autowired
-    IotRuleEngine(IotRuleMapper ruleMapper, RedisCache redisCache, List<IotRuleActionHandler> actionHandlers) {
+    IotRuleEngine(IotRuleMapper ruleMapper,
+                  RedisCache redisCache,
+                  List<IotRuleActionHandler> actionHandlers,
+                  MonitoringMetricsCollector monitoringMetricsCollector) {
         this.ruleMapper = ruleMapper;
         this.redisCache = redisCache;
         this.actionHandlers = actionHandlers;
+        this.monitoringMetricsCollector = monitoringMetricsCollector;
     }
 
     /**
@@ -94,13 +100,16 @@ public class IotRuleEngine {
                     if (result instanceof Boolean && (Boolean) result) {
                         log.info("Rule matched! ruleId={}, name={}, expression={}",
                                 rule.getRuleId(), rule.getRuleName(), rule.getRuleExpression());
-
-                        // 触发动作
-                        triggerActions(rule.getActionList(), data);
+                        if (triggerActions(rule.getActionList(), data)) {
+                            monitoringMetricsCollector.recordRuleSuccess();
+                        } else {
+                            monitoringMetricsCollector.recordRuleFail();
+                        }
                     }
                 } catch (Exception e) {
                     log.error("Rule evaluation error. ruleId={}, expression={}, data={}",
                             rule.getRuleId(), rule.getRuleExpression(), data, e);
+                    monitoringMetricsCollector.recordRuleFail();
                 }
             }
         } catch (Exception e) {
@@ -114,11 +123,11 @@ public class IotRuleEngine {
      * @param actions 动作列表
      * @param context 规则触发时的数据上下文
      */
-    private void triggerActions(List<IotRuleAction> actions, Map<String, Object> context) {
+    private boolean triggerActions(List<IotRuleAction> actions, Map<String, Object> context) {
         if (actions == null || actions.isEmpty()) {
-            return;
+            return true;
         }
-
+        boolean success = true;
         for (IotRuleAction action : actions) {
             try {
                 String type = action.getActionType();
@@ -130,10 +139,13 @@ public class IotRuleEngine {
                     handler.execute(action.getActionParams(), context);
                 } else {
                     log.warn("No handler found for action type: {}", type);
+                    success = false;
                 }
             } catch (Exception e) {
                 log.error("Execute action failed. actionId={}", action.getActionId(), e);
+                success = false;
             }
         }
+        return success;
     }
 }

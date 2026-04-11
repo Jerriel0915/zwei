@@ -5,6 +5,7 @@ import { getProductTsl } from '@/api/product/productTsl'
 import { addRule, getRule, validateRuleExpression } from '@/api/rule/rule'
 import { getProduct, listProduct } from '@/api/product/product'
 import { getRuleDraft, publishRuleDraft, saveRuleDraft } from '@/api/rule/ruleDraft'
+import cache from '@/plugins/cache'
 import { ACTION_TYPES, SYSTEM_PROPERTIES, buildExpression as buildExpressionUtil, getOperators as getOperatorsUtil } from '../utils/expression'
 import { createEmptyRuleForm, normalizeActionsFromApi, normalizeConditionsFromRemark, toApiRulePayload } from '../utils/ruleModel'
 import { buildComparableRule, stableStringify } from '../utils/draft'
@@ -62,32 +63,26 @@ function useRuleForm({ mode, ruleId }) {
       selectorValue: selectorValue.value,
       form: buildComparableRule(form.value)
     }
-    sessionStorage.setItem(getLocalDraftKey(), JSON.stringify(payload))
+    cache.session.setJSON(getLocalDraftKey(), payload)
   }
 
   const restoreLocalDraft = () => {
     if (!activeSnapshot.value) return false
-    const raw = sessionStorage.getItem(getLocalDraftKey())
-    if (!raw) return false
-    try {
-      const parsed = JSON.parse(raw)
-      if (!parsed?.base || parsed.base !== activeSnapshot.value) {
-        sessionStorage.removeItem(getLocalDraftKey())
-        return false
-      }
-      selectorValue.value = parsed.selectorValue || selectorValue.value
-      if (parsed.form && typeof parsed.form === 'object') {
-        Object.assign(form.value, parsed.form)
-      }
-      return true
-    } catch (e) {
-      sessionStorage.removeItem(getLocalDraftKey())
+    const parsed = cache.session.getJSON(getLocalDraftKey())
+    if (!parsed) return false
+    if (!parsed?.base || parsed.base !== activeSnapshot.value) {
+      cache.session.remove(getLocalDraftKey())
       return false
     }
+    selectorValue.value = parsed.selectorValue || selectorValue.value
+    if (parsed.form && typeof parsed.form === 'object') {
+      Object.assign(form.value, parsed.form)
+    }
+    return true
   }
 
   const clearLocalDraft = () => {
-    sessionStorage.removeItem(getLocalDraftKey())
+    cache.session.remove(getLocalDraftKey())
   }
 
   const draftState = computed(() => {

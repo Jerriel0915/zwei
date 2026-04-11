@@ -6,6 +6,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zwei.iot.core.thing.domain.DevicePropertyCache;
 import com.zwei.iot.storage.core.IIotStorageRepository;
 import com.zwei.module.iot.device.domain.Device;
+import com.zwei.module.iot.device.service.impl.MonitoringMetricsCollector;
 import com.zwei.module.iot.rule.service.IotRuleEngine;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.mica.mqtt.codec.MqttPublishMessage;
@@ -32,6 +33,7 @@ import java.util.Map;
 public class MqttServerMessageListener {
     private final IIotStorageRepository iotStorageRepository;
     private final IotRuleEngine ruleEngine;
+    private final MonitoringMetricsCollector monitoringMetricsCollector;
 
     /**
      * 构造消息监听器并注入依赖。
@@ -41,9 +43,11 @@ public class MqttServerMessageListener {
      */
     @Autowired
     public MqttServerMessageListener(IIotStorageRepository iotStorageRepository,
-                                     IotRuleEngine ruleEngine) {
+                                     IotRuleEngine ruleEngine,
+                                     MonitoringMetricsCollector monitoringMetricsCollector) {
         this.iotStorageRepository = iotStorageRepository;
         this.ruleEngine = ruleEngine;
+        this.monitoringMetricsCollector = monitoringMetricsCollector;
     }
 
     /**
@@ -92,6 +96,7 @@ public class MqttServerMessageListener {
         String deviceKey = parts.length > 3 ? parts[3] : "";
 
         iotStorageRepository.saveProperties(productKey, deviceKey, deviceId, properties, time);
+        monitoringMetricsCollector.recordReport();
 
         // 触发规则引擎
         try {

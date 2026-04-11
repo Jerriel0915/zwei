@@ -111,6 +111,10 @@
               <el-button link type="danger" icon="Delete" @click="handleDelete(item)"
                          v-hasPermi="['device:device:remove']"></el-button>
             </el-tooltip>
+            <el-tooltip content="详情" placement="top">
+              <el-button link type="info" icon="View" @click="handleView(item)"
+                         v-hasPermi="['device:device:query']"></el-button>
+            </el-tooltip>
           </div>
         </el-card>
       </el-col>
@@ -183,6 +187,30 @@
     </el-dialog>
 
     <ProductSelect v-model="productSelectVisible" @confirm="handleProductSelect"/>
+
+    <el-dialog v-model="detailOpen" title="设备详情" width="85%" append-to-body>
+      <el-tabs v-model="detailActiveTab">
+        <el-tab-pane label="基础信息" name="base">
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="设备编号">{{ detailDevice.sn }}</el-descriptions-item>
+            <el-descriptions-item label="设备名称">{{ detailDevice.name }}</el-descriptions-item>
+            <el-descriptions-item label="产品ID">{{ detailDevice.productId }}</el-descriptions-item>
+            <el-descriptions-item label="通信协议">{{ detailDevice.commProtocol || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="经度">{{ detailDevice.longitude || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="纬度">{{ detailDevice.latitude || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="供电方式">{{ detailDevice.powerSupply || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="厂商">{{ detailDevice.manufacturer || '-' }}</el-descriptions-item>
+          </el-descriptions>
+        </el-tab-pane>
+        <el-tab-pane label="历史数据" name="history">
+          <DeviceHistoryTab
+            v-if="detailDevice.id"
+            :device-id="detailDevice.id"
+            :visible="detailOpen && detailActiveTab === 'history'"
+          />
+        </el-tab-pane>
+      </el-tabs>
+    </el-dialog>
   </div>
 </template>
 
@@ -190,6 +218,7 @@
 import {addDevice, delDevice, getDevice, listDevice, updateDevice} from "@/api/device/device"
 import {getProduct} from "@/api/product/product"
 import ProductSelect from "@/components/ProductSelect/index.vue"
+import DeviceHistoryTab from "./components/DeviceHistoryTab.vue"
 
 const { proxy } = getCurrentInstance()
 const { dev_type } = proxy.useDict('dev_type')
@@ -204,6 +233,9 @@ const multiple = ref(true)
 const total = ref(0)
 const title = ref("")
 const productSelectVisible = ref(false)
+const detailOpen = ref(false)
+const detailActiveTab = ref("base")
+const detailDevice = ref({})
 
 const data = reactive({
     form: {},
@@ -372,6 +404,12 @@ function handleProductSelect(product) {
 
   // Validate productId field to clear any error
   proxy.$refs["deviceRef"].validateField("productId")
+}
+
+function handleView(row) {
+  detailDevice.value = row
+  detailActiveTab.value = "history"
+  detailOpen.value = true
 }
 
 getList()
