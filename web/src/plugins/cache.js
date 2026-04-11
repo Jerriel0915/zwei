@@ -1,9 +1,41 @@
+const schemaRegistry = {
+  'layout-setting': 'object',
+  'device-history-query-cache': 'object'
+}
+
+function detectType(value) {
+  if (Array.isArray(value)) {
+    return 'array'
+  }
+  if (value === null) {
+    return 'null'
+  }
+  return typeof value
+}
+
+function validateSchema(key, value) {
+  const expectedType = schemaRegistry[key]
+  if (!expectedType) {
+    return true
+  }
+  const actualType = detectType(value)
+  return expectedType === actualType
+}
+
+function logCacheOperation(scope, operation, key, value) {
+  const type = detectType(value)
+  if (import.meta.env.DEV) {
+    console.debug(`[cache:${scope}] ${operation} key=${key} type=${type}`)
+  }
+}
+
 const sessionCache = {
   set (key, value) {
     if (!sessionStorage) {
       return
     }
     if (key != null && value != null) {
+      logCacheOperation('session', 'write', key, value)
       sessionStorage.setItem(key, value)
     }
   },
@@ -14,7 +46,9 @@ const sessionCache = {
     if (key == null) {
       return null
     }
-    return sessionStorage.getItem(key)
+    const value = sessionStorage.getItem(key)
+    logCacheOperation('session', 'read', key, value)
+    return value
   },
   setJSON (key, jsonValue) {
     if (jsonValue != null) {
@@ -24,7 +58,16 @@ const sessionCache = {
   getJSON (key) {
     const value = this.get(key)
     if (value != null) {
-      return JSON.parse(value)
+      try {
+        const data = JSON.parse(value)
+        if (!validateSchema(key, data)) {
+          this.remove(key)
+          return null
+        }
+        return data
+      } catch (e) {
+        this.remove(key)
+      }
     }
     return null
   },
@@ -38,6 +81,7 @@ const localCache = {
       return
     }
     if (key != null && value != null) {
+      logCacheOperation('local', 'write', key, value)
       localStorage.setItem(key, value)
     }
   },
@@ -48,17 +92,31 @@ const localCache = {
     if (key == null) {
       return null
     }
-    return localStorage.getItem(key)
+    const value = localStorage.getItem(key)
+    logCacheOperation('local', 'read', key, value)
+    return value
   },
   setJSON (key, jsonValue) {
     if (jsonValue != null) {
+      if (!validateSchema(key, jsonValue)) {
+        throw new Error(`local cache schema mismatch key=${key}`)
+      }
       this.set(key, JSON.stringify(jsonValue))
     }
   },
   getJSON (key) {
     const value = this.get(key)
     if (value != null) {
-      return JSON.parse(value)
+      try {
+        const data = JSON.parse(value)
+        if (!validateSchema(key, data)) {
+          this.remove(key)
+          return null
+        }
+        return data
+      } catch (e) {
+        this.remove(key)
+      }
     }
     return null
   },

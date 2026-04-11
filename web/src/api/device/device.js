@@ -42,3 +42,34 @@ export function delDevice(id) {
     method: 'delete'
   })
 }
+
+export function getDeviceHistory(deviceId, query) {
+  return request({
+    url: '/api/device/' + deviceId + '/history',
+    method: 'get',
+    params: query
+  })
+}
+
+export function getDeviceHistoryFields(deviceId, query) {
+  return request({
+    url: '/api/device/' + deviceId + '/history/fields',
+    method: 'get',
+    params: query
+  })
+}
+
+export function getDeviceHistoryLatest(deviceId, query) {
+  return request({
+    url: '/api/device/' + deviceId + '/history/latest',
+    method: 'get',
+    params: query
+  })
+}
+
+export function getDeviceHistoryDefaultRange(deviceId) {
+  return request({
+    url: '/api/device/' + deviceId + '/history/default-range',
+    method: 'get'
+  })
+}

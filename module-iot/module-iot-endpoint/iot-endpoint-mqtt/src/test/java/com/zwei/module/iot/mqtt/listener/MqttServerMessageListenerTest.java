@@ -9,6 +9,7 @@ import org.mockito.InOrder;
 import org.tio.core.ChannelContext;
 import org.tio.core.Node;
 
+import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -28,10 +29,13 @@ import static org.mockito.Mockito.when;
 class MqttServerMessageListenerTest {
 
     @Test
-    void propertyPostListen_shouldRouteToStorageAndRuleEngineInOrder() {
+    void propertyPostListen_shouldRouteToStorageAndRuleEngineInOrder() throws Exception {
         IIotStorageRepository iotStorageRepository = mock(IIotStorageRepository.class);
         IotRuleEngine ruleEngine = mock(IotRuleEngine.class);
-        MqttServerMessageListener listener = new MqttServerMessageListener(iotStorageRepository, ruleEngine);
+        Constructor<?> constructor = MqttServerMessageListener.class.getDeclaredConstructors()[0];
+        constructor.setAccessible(true);
+        Object collector = mock(constructor.getParameterTypes()[2]);
+        MqttServerMessageListener listener = (MqttServerMessageListener) constructor.newInstance(iotStorageRepository, ruleEngine, collector);
 
         ChannelContext context = mock(ChannelContext.class);
         when(context.getClientNode()).thenReturn(new Node("127.0.0.1", 1883));

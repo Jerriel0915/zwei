@@ -143,6 +143,25 @@ public class MySQLStorageRepositoryImpl implements IIotStorageRepository {
         return result;
     }
 
+    @Override
+    public List<String> findDevicePropertyFields(String productKey, String deviceKey, String deviceId, long start, long end) {
+        try {
+            String pKey = productKey != null && !productKey.isEmpty() ? productKey : getProductKeyFromDeviceId(deviceId);
+            if (pKey == null || pKey.isEmpty()) {
+                return new ArrayList<>();
+            }
+            String tableName = "zw_iot_device_property_" + pKey;
+            if (!TableMetaUtils.tableExists(jdbcTemplate, tableName)) {
+                return new ArrayList<>();
+            }
+            String sql = "SELECT DISTINCT property_name FROM " + tableName + " WHERE device_id = ? AND report_time BETWEEN ? AND ? ORDER BY property_name ASC";
+            return jdbcTemplate.queryForList(sql, String.class, deviceId, start, end);
+        } catch (Exception e) {
+            log.error("查询设备字段列表失败 deviceId={}", deviceId, e);
+            return new ArrayList<>();
+        }
+    }
+
     /**
      * 根据物模型在 MySQL 中定义表结构。
      * <p>

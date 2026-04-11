@@ -1,0 +1,173 @@
+openapi: 3.0.3
+info:
+  title: Zwei Device Metrics API
+  version: 1.0.0
+servers:
+  - url: /dev-api
+paths:
+  /api/device/{deviceId}/history:
+    get:
+      summary: 分页查询设备历史数据
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: start
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: end
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: fields
+          schema:
+            type: string
+            example: temperature,humidity
+        - in: query
+          name: pageNum
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            default: 1000
+            maximum: 10000
+      responses:
+        '200':
+          description: success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryResponse'
+  /api/metrics/snapshot:
+    get:
+      summary: 获取实时指标快照
+      responses:
+        '200':
+          description: success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsResponse'
+components:
+  schemas:
+    HistoryItem:
+      type: object
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+        field:
+          type: string
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: integer
+            - type: boolean
+    HistoryPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        pageNum:
+          type: integer
+        pageSize:
+          type: integer
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+    HistoryResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/HistoryPage'
+    TrendPoint:
+      type: object
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+        value:
+          type: number
+    MetricsResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        msg:
+          type: string
+        data:
+          type: object
+          properties:
+            timestamp:
+              type: integer
+              format: int64
+            deviceConnection:
+              type: object
+              properties:
+                online:
+                  type: integer
+                  format: int64
+                offline:
+                  type: integer
+                  format: int64
+                total:
+                  type: integer
+                  format: int64
+            dataReport:
+              type: object
+              properties:
+                todayTotal:
+                  type: integer
+                  format: int64
+                perSecondRate:
+                  type: number
+                dayOverDayRatio:
+                  type: number
+            memory:
+              type: object
+              properties:
+                totalMemory:
+                  type: integer
+                  format: int64
+                usedMemory:
+                  type: integer
+                  format: int64
+                usagePercent:
+                  type: number
+                trend:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/TrendPoint'
+            ruleEngine:
+              type: object
+              properties:
+                triggerTotal:
+                  type: integer
+                  format: int64
+                successTotal:
+                  type: integer
+                  format: int64
+                failTotal:
+                  type: integer
+                  format: int64
+                triggerRateTrend:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/TrendPoint'

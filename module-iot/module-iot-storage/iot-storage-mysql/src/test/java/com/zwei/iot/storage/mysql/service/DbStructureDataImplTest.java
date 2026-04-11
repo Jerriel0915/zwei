@@ -4,95 +4,69 @@ import com.zwei.iot.core.thing.domain.ThingModel;
 import com.zwei.iot.core.thing.domain.TslProperty;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-/**
- * DbStructureDataImpl的单元测试类
- */
 public class DbStructureDataImplTest {
 
     @Mock
     private JdbcTemplate jdbcTemplate;
 
-    @InjectMocks
-    private DbStructureDataImpl dbStructureDataImpl;
+    private MySQLStorageRepositoryImpl repository;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        repository = new MySQLStorageRepositoryImpl(jdbcTemplate);
     }
 
     @Test
-    void testDefineThingModel() {
-        // 准备测试数据
+    void defineThingModelShouldCreateProductAndEventTable() {
         ThingModel thingModel = new ThingModel("test_product");
-
-        thingModel.setProperties(new ArrayList<>());
-        thingModel.setEvents(new ArrayList<>());
-        
-        // 执行测试
-        dbStructureDataImpl.defineThingModel(thingModel);
-        
-        // 验证行为
+        repository.defineThingModel(null, thingModel);
         verify(jdbcTemplate, times(2)).execute(anyString());
+        verify(jdbcTemplate).execute(contains("CREATE TABLE IF NOT EXISTS zw_ts_test_product ("));
+        verify(jdbcTemplate).execute(contains("CREATE TABLE IF NOT EXISTS zw_ts_test_product_event"));
     }
 
     @Test
-    void testUpdateThingModel_WhenTableExists() {
-        // 准备测试数据
+    void updateThingModelShouldAlterWhenTableExists() {
         ThingModel thingModel = new ThingModel("test_product");
-
         List<TslProperty> properties = new ArrayList<>();
         TslProperty property = new TslProperty("test_property");
-        property.setIdentifier("test_property");
+        property.setName("测试属性");
         properties.add(property);
         thingModel.setProperties(properties);
-
-        // 模拟表存在
-        when(jdbcTemplate.queryForObject(anyString(), any(Object[].class), eq(Integer.class)))
+        when(jdbcTemplate.queryForObject(contains("information_schema.TABLES"), any(Object[].class), eq(Integer.class)))
                 .thenReturn(1);
-
-        // 执行测试
-        dbStructureDataImpl.updateThingModel(thingModel);
-
-        // 验证行为，在表存在时应该只进行一次表修改
-        verify(jdbcTemplate, times(1)).execute(contains("ALTER TABLE"));
+        when(jdbcTemplate.queryForList(contains("information_schema.COLUMNS"), any(Object[].class), eq(String.class)))
+                .thenReturn(Arrays.asList("id", "device_id", "report_time", "create_time"));
+        repository.updateThingModel(null, thingModel);
+        verify(jdbcTemplate).execute(contains("ALTER TABLE zw_ts_test_product ADD COLUMN test_property"));
     }
 
     @Test
-    void testUpdateThingModel_WhenTableDoesNotExist() {
-        // 准备测试数据
+    void updateThingModelShouldCreateWhenTableNotExists() {
         ThingModel thingModel = new ThingModel("test_product");
-
-        thingModel.setProperties(new ArrayList<>());
-        thingModel.setEvents(new ArrayList<>());
-        
-        // 模拟表不存在
-        when(jdbcTemplate.queryForObject(anyString(), any(Object[].class), eq(Integer.class)))
+        when(jdbcTemplate.queryForObject(contains("information_schema.TABLES"), any(Object[].class), eq(Integer.class)))
                 .thenReturn(0);
-        
-        // 执行测试
-        dbStructureDataImpl.updateThingModel(thingModel);
-        
-        // 验证行为
+        repository.updateThingModel(null, thingModel);
         verify(jdbcTemplate, times(2)).execute(anyString());
     }
 
     @Test
-    void testInitDbStructure() {
-        // 执行测试
-        dbStructureDataImpl.initDbStructure();
-        
-        // 验证行为
-        verify(jdbcTemplate, times(1)).execute(anyString());
+    void initDbStructureShouldCreateStatusTable() {
+        repository.initDbStructure();
+        verify(jdbcTemplate).execute(contains("CREATE TABLE IF NOT EXISTS zw_iot_device_status"));
     }
 }

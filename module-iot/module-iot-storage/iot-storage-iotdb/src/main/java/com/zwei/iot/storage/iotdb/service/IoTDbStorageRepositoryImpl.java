@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -136,6 +137,25 @@ public class IoTDbStorageRepositoryImpl implements IIotStorageRepository {
         }
         result.sort(Comparator.comparingLong(DeviceProperty::getTime).reversed());
         return result;
+    }
+
+    @Override
+    public List<String> findDevicePropertyFields(String productKey, String deviceKey, String deviceId, long start, long end) {
+        if (productKey == null || productKey.isEmpty() || deviceKey == null || deviceKey.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, String> existingSeries = listExistingSeries(productKey, deviceKey);
+        if (existingSeries.isEmpty()) {
+            return Collections.emptyList();
+        }
+        LinkedHashSet<String> fieldSet = new LinkedHashSet<>();
+        existingSeries.keySet().forEach(path -> {
+            int index = path.lastIndexOf('.');
+            if (index >= 0 && index < path.length() - 1) {
+                fieldSet.add(path.substring(index + 1));
+            }
+        });
+        return new ArrayList<>(fieldSet);
     }
 
     /**

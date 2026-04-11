@@ -1,8 +1,5 @@
 package com.zwei.module.iot.product.service.impl;
 
-import com.alibaba.fastjson2.JSONObject;
-import com.alibaba.fastjson2.JSONWriter;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.pagehelper.PageHelper;
 import com.zwei.common.core.redis.RedisCache;
 import com.zwei.framework.manager.CacheWarmupTask;
@@ -34,8 +31,6 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
     private final ProductMapper productMapper;
     private final IIotStorageRepository iotStorageRepository;
     private final RedisCache redisCache;
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final Random random = new Random();
 
@@ -70,7 +65,9 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
 
             redisCache.redisTemplate.executePipelined((RedisCallback<?>) connections -> {
                 products.forEach(device -> {
-                    byte[] key = (CACHE_KEY_PREFIX + device.getId()).getBytes(StandardCharsets.UTF_8);
+                    String cacheKey = CACHE_KEY_PREFIX + device.getId();
+                    redisCache.validateCacheObject(cacheKey, device);
+                    byte[] key = cacheKey.getBytes(StandardCharsets.UTF_8);
                     byte[] value = redisCache.redisTemplate.getValueSerializer().serialize(device);
                     if (value == null) {
                         return;
@@ -103,7 +100,7 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
     @Override
     public Product selectProductById(Long id) {
         String cacheKey = CACHE_KEY_PREFIX + id;
-        Product product = redisCache.getCacheObject(cacheKey);
+        Product product = redisCache.getCacheObject(cacheKey, Product.class);
         if (product != null) {
             return product;
         }
@@ -210,10 +207,9 @@ public class ProductServiceImpl implements IProductService, CacheWarmupTask {
             // 调用数据库结构服务创建表
             iotStorageRepository.defineThingModel(product.getProductKey(), thingModel);
 
-            System.out.println("成功为产品 " + product.getProductKey() + " 创建数据表结构");
+            log.info("产品数据表结构创建成功 productKey={}", product.getProductKey());
         } catch (Exception e) {
-            System.err.println("为产品创建数据表结构失败: " + e.getMessage());
-            // 记录异常但不影响产品的创建/更新流程
+            log.error("产品数据表结构创建失败 productKey={}", product.getProductKey(), e);
         }
     }
 }

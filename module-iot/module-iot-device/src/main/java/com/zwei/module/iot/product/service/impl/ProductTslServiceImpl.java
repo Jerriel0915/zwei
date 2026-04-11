@@ -1,7 +1,5 @@
 package com.zwei.module.iot.product.service.impl;
 
-import com.alibaba.fastjson2.JSONObject;
-import com.alibaba.fastjson2.JSONWriter;
 import com.github.pagehelper.PageHelper;
 import com.zwei.common.core.redis.RedisCache;
 import com.zwei.framework.manager.CacheWarmupTask;
@@ -99,7 +97,9 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
                         return;
                     }
 
-                    byte[] key = (CACHE_KEY_PREFIX + productTsl.getProductId()).getBytes(StandardCharsets.UTF_8);
+                    String cacheKey = CACHE_KEY_PREFIX + productTsl.getProductId();
+                    redisCache.validateCacheObject(cacheKey, productTsl);
+                    byte[] key = cacheKey.getBytes(StandardCharsets.UTF_8);
                     byte[] value = redisCache.redisTemplate.getValueSerializer().serialize(productTsl);
                     if (value == null) {
                         return;
@@ -132,7 +132,7 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
     @Override
     public ProductTsl selectProductTslByProductId(String productId) {
         String cacheKey = CACHE_KEY_PREFIX + productId;
-        ProductTsl productTsl = redisCache.getCacheObject(cacheKey);
+        ProductTsl productTsl = redisCache.getCacheObject(cacheKey, ProductTsl.class);
         if (productTsl != null) {
             return productTsl;
         }
@@ -156,20 +156,13 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
             return Collections.emptyList();
         }
 
-        List<String> keys = new ArrayList<>(productIds.size());
-        for (String productId : productIds) {
-            keys.add(CACHE_KEY_PREFIX + productId);
-        }
-
-        List<Object> cachedValues = redisCache.redisTemplate.opsForValue().multiGet(keys);
-
         Map<String, ProductTsl> resultMap = new HashMap<>();
         Set<String> missIdSet = new LinkedHashSet<>();
 
         for (int i = 0; i < productIds.size(); i++) {
-            Object cachedValue = (cachedValues == null || cachedValues.size() <= i) ? null : cachedValues.get(i);
-            if (cachedValue instanceof ProductTsl) {
-                resultMap.put(productIds.get(i), (ProductTsl) cachedValue);
+            ProductTsl cachedTsl = redisCache.getCacheObject(CACHE_KEY_PREFIX + productIds.get(i), ProductTsl.class);
+            if (cachedTsl != null) {
+                resultMap.put(productIds.get(i), cachedTsl);
             } else {
                 missIdSet.add(productIds.get(i));
             }
@@ -186,8 +179,13 @@ public class ProductTslServiceImpl implements IProductTslService, CacheWarmupTas
                             return;
                         }
 
-                        byte[] key = (CACHE_KEY_PREFIX + productTsl.getProductId()).getBytes();
+                        String cacheKey = CACHE_KEY_PREFIX + productTsl.getProductId();
+                        redisCache.validateCacheObject(cacheKey, productTsl);
+                        byte[] key = cacheKey.getBytes(StandardCharsets.UTF_8);
                         byte[] value = redisCache.redisTemplate.getValueSerializer().serialize(productTsl);
+                        if (value == null) {
+                            return;
+                        }
                         long expire = EXPIRE_SECONDS + random.nextInt(600);
 
                         connections.setEx(key, expire, value);
